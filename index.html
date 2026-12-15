@@ -40,6 +40,10 @@ h2{font-size:18px;margin:6px 0 10px}
 .grade button{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 0;font-size:20px;font-weight:700}
 .grade button[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent)}
 footer{margin-top:14px;text-align:center;font-size:12px;color:var(--mute)}
+body{min-height:100vh;background:radial-gradient(60vmax 60vmax at 10% 0%,color-mix(in srgb,var(--accent) 40%,transparent),transparent 60%),radial-gradient(50vmax 50vmax at 100% 40%,color-mix(in srgb,var(--accent) 25%,#7aa7ff),transparent 60%),radial-gradient(60vmax 60vmax at 0% 100%,color-mix(in srgb,var(--accent) 30%,#ff9ecb),transparent 60%),var(--bg);background-attachment:fixed}
+#app{background:color-mix(in srgb,var(--card) 40%,transparent);border:1px solid var(--line);border-radius:22px;padding:12px 12px 20px;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 6px 24px rgba(0,0,0,.1)}
+.tab,.note,ol,.empty,.icon,.grade button{background:color-mix(in srgb,var(--card) 62%,transparent)}
+li.meal{display:block;padding:8px 14px;font-size:13px;color:var(--mute);background:var(--now);border-left-color:transparent}
 @media(prefers-reduced-motion:no-preference){#day{animation:in .2s ease-out}@keyframes in{from{opacity:.4;transform:translateY(6px)}}}
 </style>
 </head>
@@ -108,6 +112,15 @@ function allDates(list){
   list.forEach(d => m.set(d.date, d.weekday));
   return [...m].sort((a,b) => (toDate(a[0]) || 1e15) - (toDate(b[0]) || 1e15));
 }
+// Только даты текущей недели и позже (прошлые недели не показываем).
+// Если у класса на дату нет расписания, вкладка есть, а внутри «расписания нет».
+function weekDates(){
+  const t = today0(), dow = (t.getDay() + 6) % 7;
+  const mon = new Date(t); mon.setDate(t.getDate() + (t.getDay() === 0 ? 1 : -dow));
+  const all = allDates(Object.values(data.classes).flat());
+  const cur = all.filter(x => { const d = toDate(x[0]); return !d || d >= mon; });
+  return cur.length ? cur : all;
+}
 function pickDay(dates){
   if (day && dates.some(x => x[0] === day)) return;
   const t = today0(), f = dates.find(x => toDate(x[0]) && toDate(x[0]) >= t) || dates[dates.length-1];
@@ -155,13 +168,13 @@ function renderPick(){
 
 // ---------- расписание класса ----------
 function renderClass(){
-  const days = data.classes[mode], dates = allDates(days); pickDay(dates);
+  const dates = weekDates(); pickDay(dates);
   $("#app").innerHTML = tabsHtml(dates) + `<div id="day"></div>`;
   bindTabs(fillClass); fillClass();
 }
 function fillClass(){
   const d = data.classes[mode].find(x => x.date === day), box = $("#day");
-  if (!d) { box.innerHTML = `<div class="empty">На этот день расписания для ${esc(mode)} нет.</div>`; return; }
+  if (!d) { box.innerHTML = `<div class="empty">Расписания на этот день для ${esc(mode)} пока нет.</div>`; return; }
   if (d.date.startsWith("00.")) { box.innerHTML = `<div class="empty">Расписание на этот день ещё не составлено.</div>`; return; }
   const sl = BELLS[d.weekday] || [], off = offsetFor(d, sl);
   let html = "";
@@ -170,12 +183,16 @@ function fillClass(){
   else if (d.start_raw) html += `<p class="note bad">Начало: «${esc(d.start_raw)}» — время в таблице записано с ошибкой.</p>`;
   if (!d.lessons.length) { box.innerHTML = html + `<div class="empty">На этот день в таблице ничего нет.</div>`; return; }
   const m = nowMin(), today = isToday(d.date), times = [];
-  const rows = d.lessons.map(l => {
+  const nine = /^9/.test(normCls(mode));
+  const rows = d.lessons.map((l, k) => {
     const b = slot(d, sl, off, l); if (b && !isRemote(l)) times.push({s:mins(b[0]), e:mins(b[1]), i:l.i});
     const now = today && b && m >= mins(b[0]) && m < mins(b[1]);
-    return `<li class="${now?"now":""}" style="${l.color?`--c:${esc(l.color)}`:""}"><span class="n">${l.i}</span>
+    let row = `<li class="${now?"now":""}" style="${l.color?`--c:${esc(l.color)}`:""}"><span class="n">${l.i}</span>
       <div class="t"><b>${esc(l.subject)}</b>${l.note?`<small>${esc(l.note)}</small>`:""}</div>
       <div class="r">${l.room?`<strong>${esc(l.room)}</strong>`:""}${b?`<time>${b[0]}–${b[1]}</time>`:""}</div></li>`;
+    const bell = off + l.i;
+    if (nine && b && (bell === 3 || bell === 6) && k < d.lessons.length - 1) { const nx = sl[bell]; row += `<li class="meal">🍽 Можно идти есть · ${nx ? b[1] + "–" + nx[0] : "после " + b[1]}</li>`; }
+    return row;
   }).join("");
   if (today && times.length) {
     const fmt = x => x < 60 ? x + " мин" : `${x/60|0} ч ${x%60} мин`;
@@ -194,7 +211,7 @@ function teacherMatch(cname, l){
   return false;
 }
 function renderTeacher(){
-  const dates = allDates(Object.values(data.classes).flat()); pickDay(dates);
+  const dates = weekDates(); pickDay(dates);
   const T = CFG.teacher;
   $("#app").innerHTML = `<p class="note">Математика: <b>${T.mathClasses.join(", ")}</b> · физика: <b>${T.physicsClasses.join(", ")}</b></p>` + tabsHtml(dates) + `<div id="day"></div>`;
   bindTabs(fillTeacher); fillTeacher();
