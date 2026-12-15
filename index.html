@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1d4e43">
 <title>Расписание</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.json">
 <style>
 :root{--bg:#f3f1ec;--card:#fffdf8;--ink:#1b2420;--mute:#6b756f;--line:#dcd8cd;--accent:#1d4e43;--on:#fff;--now:rgba(29,78,67,.14);--bad:#b3261e}
 @media(prefers-color-scheme:dark){:root{--bg:#121815;--card:#1a221e;--ink:#e9efe9;--mute:#93a199;--line:#2b362f;--accent:#6fc2a9;--on:#0f1a15;--now:rgba(111,194,169,.2);--bad:#f2b8b5;color-scheme:dark}}
@@ -44,7 +48,15 @@ body{min-height:100vh;background:radial-gradient(60vmax 60vmax at 10% 0%,color-m
 #app{background:color-mix(in srgb,var(--card) 40%,transparent);border:1px solid var(--line);border-radius:22px;padding:12px 12px 20px;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 6px 24px rgba(0,0,0,.1)}
 .tab,.note,ol,.empty,.icon,.grade button{background:color-mix(in srgb,var(--card) 62%,transparent)}
 li.meal{display:block;padding:8px 14px;font-size:13px;color:var(--mute);background:var(--now);border-left-color:transparent}
-@media(prefers-reduced-motion:no-preference){#day{animation:in .2s ease-out}@keyframes in{from{opacity:.4;transform:translateY(6px)}}}
+.tab,.grade button,.me,.icon,.chip{transition:background .25s,color .25s,border-color .25s,transform .15s}
+.tab:active,.grade button:active,.me:active,.icon:active,.chip:active{transform:scale(.95)}
+@media(prefers-reduced-motion:no-preference){
+@keyframes rise{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes pop{from{opacity:0;transform:scale(.8)}to{opacity:1;transform:none}}
+#day.anim>.note,#day.anim>.empty{animation:rise .4s cubic-bezier(.2,.8,.2,1) both}
+#day.anim li{animation:rise .45s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i,0)*50ms + 60ms)}
+.me,.grade button{animation:pop .4s cubic-bezier(.3,1.4,.5,1) both;animation-delay:calc(var(--i,0)*30ms)}
+.spin{animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}}
 </style>
 </head>
 <body>
@@ -91,6 +103,7 @@ function toDate(s){ const [d,m] = s.split(".").map(Number); if (!d || !m) return
 const isToday = s => { const d = toDate(s); return d && +d === +today0(); };
 const nowMin = () => { const n = new Date(); return n.getHours()*60 + n.getMinutes(); };
 
+let animateNext = true;
 let data = null, mode = store.get("mode") || "", picking = false, day = null;
 
 async function load(){
@@ -132,7 +145,7 @@ function tabsHtml(dates){
 }
 function bindTabs(fill){
   document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
-    day = t.dataset.d;
+    day = t.dataset.d; animateNext = true;
     document.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", x === t ? "true" : "false"));
     t.scrollIntoView({behavior:"smooth", inline:"center", block:"nearest"});
     fill();
@@ -150,6 +163,7 @@ const slot = (d, sl, off, l) => (l.subject.startsWith("Внеур") && d.weekday
 const isRemote = l => /^дистанц/i.test(l.subject);
 
 function render(){
+  animateNext = true;
   const chip = $("#chip");
   if (picking) { chip.textContent = mode === "teacher" ? "👩‍🏫" : (mode || "?"); return renderPick(); }
   if (mode === "teacher") { chip.textContent = "👩‍🏫"; return renderTeacher(); }
@@ -161,7 +175,7 @@ function renderPick(){
   const names = Object.keys(data.classes).sort((a,b) => normCls(a).localeCompare(normCls(b), "ru", {numeric:true}));
   const grades = {}; names.forEach(n => (grades[parseInt(n)] ||= []).push(n));
   $("#app").innerHTML = `<button class="me" id="me">👩‍🏫 ${esc(CFG.teacher.title)}</button><h2>Выбери класс</h2>` +
-    Object.keys(grades).map(g => `<div class="grade">` + grades[g].map(n => `<button data-c="${esc(n)}" aria-pressed="${n===mode}">${esc(n)}</button>`).join("") + `</div>`).join("");
+    Object.keys(grades).map(g => `<div class="grade">` + grades[g].map(n => `<button style="--i:${grades[g].indexOf(n)}" data-c="${esc(n)}" aria-pressed="${n===mode}">${esc(n)}</button>`).join("") + `</div>`).join("");
   $("#me").onclick = () => { mode = "teacher"; store.set("mode", mode); picking = false; render(); };
   document.querySelectorAll(".grade button").forEach(b => b.onclick = () => { mode = b.dataset.c; store.set("mode", mode); picking = false; render(); });
 }
@@ -174,6 +188,7 @@ function renderClass(){
 }
 function fillClass(){
   const d = data.classes[mode].find(x => x.date === day), box = $("#day");
+  box.className = animateNext ? "anim" : ""; animateNext = false;
   if (!d) { box.innerHTML = `<div class="empty">Расписания на этот день для ${esc(mode)} пока нет.</div>`; return; }
   if (d.date.startsWith("00.")) { box.innerHTML = `<div class="empty">Расписание на этот день ещё не составлено.</div>`; return; }
   const sl = BELLS[d.weekday] || [], off = offsetFor(d, sl);
@@ -187,11 +202,11 @@ function fillClass(){
   const rows = d.lessons.map((l, k) => {
     const b = slot(d, sl, off, l); if (b && !isRemote(l)) times.push({s:mins(b[0]), e:mins(b[1]), i:l.i});
     const now = today && b && m >= mins(b[0]) && m < mins(b[1]);
-    let row = `<li class="${now?"now":""}" style="${l.color?`--c:${esc(l.color)}`:""}"><span class="n">${l.i}</span>
+    let row = `<li class="${now?"now":""}" style="--i:${k};${l.color?`--c:${esc(l.color)}`:""}"><span class="n">${l.i}</span>
       <div class="t"><b>${esc(l.subject)}</b>${l.note?`<small>${esc(l.note)}</small>`:""}</div>
       <div class="r">${l.room?`<strong>${esc(l.room)}</strong>`:""}${b?`<time>${b[0]}–${b[1]}</time>`:""}</div></li>`;
     const bell = off + l.i;
-    if (nine && b && (bell === 3 || bell === 6) && k < d.lessons.length - 1) { const nx = sl[bell]; row += `<li class="meal">🍽 Можно идти есть · ${nx ? b[1] + "–" + nx[0] : "после " + b[1]}</li>`; }
+    if (nine && b && (bell === 3 || bell === 6) && k < d.lessons.length - 1) { const nx = sl[bell]; row += `<li class="meal" style="--i:${k}">🍽 Можно идти есть · ${nx ? b[1] + "–" + nx[0] : "после " + b[1]}</li>`; }
     return row;
   }).join("");
   if (today && times.length) {
@@ -218,6 +233,7 @@ function renderTeacher(){
 }
 function fillTeacher(){
   const box = $("#day");
+  box.className = animateNext ? "anim" : ""; animateNext = false;
   if (day.startsWith("00.")) { box.innerHTML = `<div class="empty">Расписание на этот день ещё не составлено.</div>`; return; }
   const rows = [], remote = [], T = CFG.teacher, m = nowMin(), today = isToday(day);
   for (const [cname, days] of Object.entries(data.classes)) {
@@ -228,9 +244,9 @@ function fillTeacher(){
   }
   rows.sort((a,b) => (a.b ? mins(a.b[0]) : 9999) - (b.b ? mins(b.b[0]) : 9999) || a.cname.localeCompare(b.cname, "ru"));
   let html = remote.length ? `<p class="note">🏠 Дистанционно (урока нет): <b>${remote.join(", ")}</b></p>` : "";
-  html += rows.length ? `<ol>` + rows.map(r => {
+  html += rows.length ? `<ol>` + rows.map((r, i) => {
     const now = today && r.b && m >= mins(r.b[0]) && m < mins(r.b[1]);
-    return `<li class="${now?"now":""}"><span class="n">${r.bell}</span>
+    return `<li class="${now?"now":""}" style="--i:${i}"><span class="n">${r.bell}</span>
       <div class="t"><b>${esc(r.cname)}</b><small>${esc(r.l.subject)}${r.l.note ? " · " + esc(r.l.note) : ""}</small></div>
       <div class="r">${r.l.room?`<strong>${esc(r.l.room)}</strong>`:""}${r.b?`<time>${r.b[0]}–${r.b[1]}</time>`:""}</div></li>`;
   }).join("") + `</ol>` : (remote.length ? "" : `<div class="empty">В этот день ваших уроков в таблице нет.</div>`);
@@ -238,7 +254,7 @@ function fillTeacher(){
 }
 
 $("#chip").onclick = () => { picking = !picking; if (!data) return; render(); };
-$("#ref").onclick = async () => { const b = $("#ref"); b.disabled = true; await load(); b.disabled = false; };
+$("#ref").onclick = async () => { const b = $("#ref"); b.disabled = true; b.classList.add("spin"); await load(); b.classList.remove("spin"); b.disabled = false; };
 document.addEventListener("visibilitychange", () => { if (!document.hidden && data) load(); });
 setInterval(() => { if (data && !picking && !document.hidden && $("#day")) (mode === "teacher" ? fillTeacher : fillClass)(); }, 30000);
 load();
