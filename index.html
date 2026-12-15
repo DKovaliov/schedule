@@ -48,6 +48,7 @@ body{min-height:100vh;background:radial-gradient(60vmax 60vmax at 10% 0%,color-m
 #app{background:color-mix(in srgb,var(--card) 40%,transparent);border:1px solid var(--line);border-radius:22px;padding:12px 12px 20px;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 6px 24px rgba(0,0,0,.1)}
 .tab,.note,ol,.empty,.icon,.grade button{background:color-mix(in srgb,var(--card) 62%,transparent)}
 li.meal{display:block;padding:8px 14px;font-size:13px;color:var(--mute);background:var(--now);border-left-color:transparent}
+@media(min-width:768px){main{max-width:760px;padding:28px 24px 20px}}
 .tab,.grade button,.me,.icon,.chip{transition:background .25s,color .25s,border-color .25s,transform .15s}
 .tab:active,.grade button:active,.me:active,.icon:active,.chip:active{transform:scale(.95)}
 @media(prefers-reduced-motion:no-preference){
@@ -74,6 +75,7 @@ li.meal{display:block;padding:8px 14px;font-size:13px;color:var(--mute);backgrou
 const CFG = {
   // Откуда берём расписание: сначала «живой» источник, потом копия рядом с сайтом.
   feeds: ["https://raw.githubusercontent.com/holytruy-ai/schedule/main/schedule.json", "schedule.json"],
+  mealAfter: [3, 6],   // после какого по счёту звонка можно идти есть (для всех классов)
   // Вкладка «Учитель»: в каких классах какие предметы ведёте.
   teacher: {
     title: "Мои уроки",
@@ -106,14 +108,21 @@ const nowMin = () => { const n = new Date(); return n.getHours()*60 + n.getMinut
 let animateNext = true;
 let data = null, mode = store.get("mode") || "", picking = false, day = null;
 
-async function load(){
+async function load(force){
+  if (!data) { try { const c = JSON.parse(store.get("data")); if (c && c.classes) { data = c; show(); } } catch(e) {} }   // сразу показываем сохранённое
   let got = null;
   for (const u of CFG.feeds) {
     try { const r = await fetch(u + (u.startsWith("http") ? "?t=" + Date.now() : ""), {cache:"no-store"}); if (r.ok) { got = await r.json(); break; } } catch(e) {}
   }
-  if (got && got.classes) { data = got; try { localStorage.setItem("data", JSON.stringify(got)); } catch(e) {} $("#foot").textContent = ""; }
-  else { try { data = JSON.parse(store.get("data")); } catch(e) {} $("#foot").textContent = data ? "Нет связи — показана сохранённая версия." : ""; }
-  if (!data) { $("#app").innerHTML = '<div class="empty">Не удалось загрузить расписание. Проверьте интернет и нажмите ⟳.</div>'; $("#upd").textContent = "Нет данных"; return; }
+  if (got && got.classes) {
+    try { localStorage.setItem("data", JSON.stringify(got)); } catch(e) {}
+    $("#foot").textContent = "";
+    const changed = !data || got.generated_at !== data.generated_at || got.source_hash !== data.source_hash;
+    if (changed || force) { data = got; show(); }
+  } else if (data) { $("#foot").textContent = "Нет связи — показана сохранённая версия."; }
+  else { $("#app").innerHTML = '<div class="empty">Не удалось загрузить расписание. Проверьте интернет и нажмите ⟳.</div>'; $("#upd").textContent = "Нет данных"; }
+}
+function show(){
   const g = data.generated_at && new Date(data.generated_at);
   $("#upd").textContent = g ? "Обновлено " + g.toLocaleString("ru-RU", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"}).replace(",", "") : "";
   if (!mode || (mode !== "teacher" && !data.classes[mode])) { mode = ""; picking = true; }
@@ -163,7 +172,6 @@ const slot = (d, sl, off, l) => (l.subject.startsWith("Внеур") && d.weekday
 const isRemote = l => /^дистанц/i.test(l.subject);
 
 function render(){
-  animateNext = true;
   const chip = $("#chip");
   if (picking) { chip.textContent = mode === "teacher" ? "👩‍🏫" : (mode || "?"); return renderPick(); }
   if (mode === "teacher") { chip.textContent = "👩‍🏫"; return renderTeacher(); }
@@ -176,8 +184,8 @@ function renderPick(){
   const grades = {}; names.forEach(n => (grades[parseInt(n)] ||= []).push(n));
   $("#app").innerHTML = `<button class="me" id="me">👩‍🏫 ${esc(CFG.teacher.title)}</button><h2>Выбери класс</h2>` +
     Object.keys(grades).map(g => `<div class="grade">` + grades[g].map(n => `<button style="--i:${grades[g].indexOf(n)}" data-c="${esc(n)}" aria-pressed="${n===mode}">${esc(n)}</button>`).join("") + `</div>`).join("");
-  $("#me").onclick = () => { mode = "teacher"; store.set("mode", mode); picking = false; render(); };
-  document.querySelectorAll(".grade button").forEach(b => b.onclick = () => { mode = b.dataset.c; store.set("mode", mode); picking = false; render(); });
+  $("#me").onclick = () => { animateNext = true; mode = "teacher"; store.set("mode", mode); picking = false; render(); };
+  document.querySelectorAll(".grade button").forEach(b => b.onclick = () => { animateNext = true; mode = b.dataset.c; store.set("mode", mode); picking = false; render(); });
 }
 
 // ---------- расписание класса ----------
@@ -197,8 +205,7 @@ function fillClass(){
   else if (d.start) html += `<p class="note">Начало в <b>${esc(d.start)}</b></p>`;
   else if (d.start_raw) html += `<p class="note bad">Начало: «${esc(d.start_raw)}» — время в таблице записано с ошибкой.</p>`;
   if (!d.lessons.length) { box.innerHTML = html + `<div class="empty">На этот день в таблице ничего нет.</div>`; return; }
-  const m = nowMin(), today = isToday(d.date), times = [];
-  const nine = /^9/.test(normCls(mode));
+  const m = nowMin(), today = isToday(d.date), times = [], meals = [];
   const rows = d.lessons.map((l, k) => {
     const b = slot(d, sl, off, l); if (b && !isRemote(l)) times.push({s:mins(b[0]), e:mins(b[1]), i:l.i});
     const now = today && b && m >= mins(b[0]) && m < mins(b[1]);
@@ -206,14 +213,14 @@ function fillClass(){
       <div class="t"><b>${esc(l.subject)}</b>${l.note?`<small>${esc(l.note)}</small>`:""}</div>
       <div class="r">${l.room?`<strong>${esc(l.room)}</strong>`:""}${b?`<time>${b[0]}–${b[1]}</time>`:""}</div></li>`;
     const bell = off + l.i;
-    if (nine && b && (bell === 3 || bell === 6) && k < d.lessons.length - 1) { const nx = sl[bell]; row += `<li class="meal" style="--i:${k}">🍽 Можно идти есть · ${nx ? b[1] + "–" + nx[0] : "после " + b[1]}</li>`; }
+    if (CFG.mealAfter.includes(bell) && b && k < d.lessons.length - 1) { const nx = sl[bell]; if (nx) meals.push({s: mins(b[1]), e: mins(nx[0])}); row += `<li class="meal" style="--i:${k}">🍽 Можно идти есть · ${nx ? b[1] + "–" + nx[0] : "после " + b[1]}</li>`; }
     return row;
   }).join("");
   if (today && times.length) {
     const fmt = x => x < 60 ? x + " мин" : `${x/60|0} ч ${x%60} мин`;
     const cur = times.find(x => m >= x.s && m < x.e), nxt = times.find(x => x.s > m);
     html += `<p class="note live">` + (cur ? `Идёт ${cur.i}-й урок · до звонка <b>${fmt(cur.e-m)}</b><span class="bar"><i style="width:${Math.round((m-cur.s)/(cur.e-cur.s)*100)}%"></i></span>`
-      : nxt ? `${nxt.i}-й урок через <b>${fmt(nxt.s-m)}</b>` : "Уроки закончились 🎉") + `</p>`;
+      : meals.find(x => m >= x.s && m < x.e) ? `🍽 Можно идти есть · до <b>${fmt(meals.find(x => m >= x.s && m < x.e).e-m)}</b>` : nxt ? `${nxt.i}-й урок через <b>${fmt(nxt.s-m)}</b>` : "Уроки закончились 🎉") + `</p>`;
   }
   box.innerHTML = html + `<ol>${rows}</ol>`;
 }
@@ -253,8 +260,8 @@ function fillTeacher(){
   box.innerHTML = html;
 }
 
-$("#chip").onclick = () => { picking = !picking; if (!data) return; render(); };
-$("#ref").onclick = async () => { const b = $("#ref"); b.disabled = true; b.classList.add("spin"); await load(); b.classList.remove("spin"); b.disabled = false; };
+$("#chip").onclick = () => { animateNext = true; picking = !picking; if (!data) return; render(); };
+$("#ref").onclick = async () => { const b = $("#ref"); animateNext = true; b.disabled = true; b.classList.add("spin"); await load(true); b.classList.remove("spin"); b.disabled = false; };
 document.addEventListener("visibilitychange", () => { if (!document.hidden && data) load(); });
 setInterval(() => { if (data && !picking && !document.hidden && $("#day")) (mode === "teacher" ? fillTeacher : fillClass)(); }, 30000);
 load();
