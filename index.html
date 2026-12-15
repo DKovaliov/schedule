@@ -73,8 +73,8 @@ li.meal{display:block;padding:8px 14px;font-size:13px;color:var(--mute);backgrou
 <script>
 // ===================== НАСТРОЙКИ (меняйте здесь) =====================
 const CFG = {
-  // Откуда берём расписание: сначала «живой» источник, потом копия рядом с сайтом.
-  feeds: ["https://raw.githubusercontent.com/holytruy-ai/schedule/main/schedule.json", "schedule.json"],
+  // Откуда берём расписание: сначала свой schedule.json (его обновляет GitHub Actions), запасной — файл школьника.
+  feeds: ["schedule.json", "https://raw.githubusercontent.com/holytruy-ai/schedule/main/schedule.json"],
   // Питание по документу столовой: после какого звонка (по порядку в дне) класс идёт есть: [завтрак, обед]
   // mon — понедельник, tue — вторник/среда/пятница, thu — четверг. Звонок 1 в пн и чт — классный час / внеурочка.
   meals: [
