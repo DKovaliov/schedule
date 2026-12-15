@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d4e43">
+<title>Расписание</title>
+<style>
+:root{--bg:#f3f1ec;--card:#fffdf8;--ink:#1b2420;--mute:#6b756f;--line:#dcd8cd;--accent:#1d4e43;--on:#fff;--now:rgba(29,78,67,.14);--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#121815;--card:#1a221e;--ink:#e9efe9;--mute:#93a199;--line:#2b362f;--accent:#6fc2a9;--on:#0f1a15;--now:rgba(111,194,169,.2);--bad:#f2b8b5;color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:560px;margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 14px max(20px,env(safe-area-inset-bottom))}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+header{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+header h1{flex:1;margin:0;font-size:14px;font-weight:600;color:var(--mute)}
+.chip{background:var(--accent);color:var(--on);border:0;border-radius:999px;padding:8px 16px;font-weight:700;font-size:20px}
+.icon{background:var(--card);border:1px solid var(--line);border-radius:12px;width:44px;height:44px;font-size:20px}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:12px;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:none;min-width:84px;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 14px}
+.tab b{display:block;font-size:15px}.tab span{font-size:13px;color:var(--mute)}
+.tab[aria-selected=true]{background:var(--accent);border-color:var(--accent);color:var(--on)}
+.tab[aria-selected=true] span{color:inherit;opacity:.85}
+.note{margin:0 0 10px;padding:10px 14px;border-radius:14px;background:var(--card);border:1px solid var(--line);font-size:15px}
+.note.bad{color:var(--bad)}.note.live{border-color:var(--accent)}
+.bar{height:5px;border-radius:3px;background:var(--line);margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
+ol{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+li{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;padding:12px 14px 12px 0;border-top:1px solid var(--line);border-left:6px solid var(--c,transparent)}
+li:first-child{border-top:0}li.now{background:var(--now)}
+.n{text-align:center;font-size:22px;font-weight:700;color:var(--mute);font-variant-numeric:tabular-nums}
+li.now .n{color:var(--accent)}
+.t b{display:block;font-size:17px;font-weight:600}.t small{color:var(--mute);font-size:13px}
+.r{text-align:right;font-variant-numeric:tabular-nums}.r strong{display:block;font-size:18px}.r time{font-size:12px;color:var(--mute)}
+.empty{padding:28px 16px;text-align:center;color:var(--mute);border:1px dashed var(--line);border-radius:16px;background:var(--card)}
+h2{font-size:18px;margin:6px 0 10px}
+.me{width:100%;margin:0 0 18px;padding:16px;border:0;border-radius:16px;background:var(--accent);color:var(--on);font-size:18px;font-weight:700}
+.grade{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:10px}
+.grade button{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 0;font-size:20px;font-weight:700}
+.grade button[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent)}
+footer{margin-top:14px;text-align:center;font-size:12px;color:var(--mute)}
+@media(prefers-reduced-motion:no-preference){#day{animation:in .2s ease-out}@keyframes in{from{opacity:.4;transform:translateY(6px)}}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <button class="chip" id="chip" aria-label="Сменить класс или режим">…</button>
+    <h1 id="upd">Загрузка…</h1>
+    <button class="icon" id="ref" aria-label="Обновить">⟳</button>
+  </header>
+  <div id="app"></div>
+  <footer id="foot"></footer>
+</main>
+<script>
+// ===================== НАСТРОЙКИ (меняйте здесь) =====================
+const CFG = {
+  // Откуда берём расписание: сначала «живой» источник, потом копия рядом с сайтом.
+  feeds: ["https://raw.githubusercontent.com/holytruy-ai/schedule/main/schedule.json", "schedule.json"],
+  // Вкладка «Учитель»: в каких классах какие предметы ведёте.
+  teacher: {
+    title: "Мои уроки",
+    math: /алгеб|геом|матем|вер\s*и\s*стат/i,       // математические предметы
+    mathClasses: ["6А", "6Г", "7Б", "9В", "9Г"],     // классы с математикой
+    physics: /физик/i, physicsClasses: ["7А"]        // физика только здесь
+  }
+};
+// Звонки (время полярной ночи, по документу школы)
+const TUE = [["09:00","09:40"],["09:55","10:35"],["10:50","11:30"],["11:45","12:25"],["12:40","13:20"],["13:35","14:15"],["14:30","15:10"]];
+const BELLS = {
+  "Понедельник": [["09:00","09:30"],["09:45","10:25"],["10:40","11:20"],["11:35","12:15"],["12:30","13:10"],["13:25","14:05"],["14:20","15:00"]],
+  "Вторник": TUE, "Среда": TUE, "Пятница": TUE,
+  "Четверг": [["09:00","09:20"],["09:30","10:10"],["10:25","11:05"],["11:20","12:00"],["12:15","12:55"],["13:10","13:50"],["14:05","14:45"],["15:00","15:40"]]
+};
+const SHORT = {"Понедельник":"Пн","Вторник":"Вт","Среда":"Ср","Четверг":"Чт","Пятница":"Пт","Суббота":"Сб","Воскресенье":"Вс"};
+// =====================================================================
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const store = {get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const mins = t => { const [h,m] = t.split(":"); return +h*60 + +m; };
+const LAT = {A:"А",B:"В",C:"С",E:"Е",H:"Н",K:"К",M:"М",O:"О",P:"Р",T:"Т",X:"Х"};
+const normCls = c => c.toUpperCase().replace(/[ABCEHKMOPTX]/g, ch => LAT[ch]);
+const today0 = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
+function toDate(s){ const [d,m] = s.split(".").map(Number); if (!d || !m) return null; return new Date(today0().getFullYear(), m-1, d); }
+const isToday = s => { const d = toDate(s); return d && +d === +today0(); };
+const nowMin = () => { const n = new Date(); return n.getHours()*60 + n.getMinutes(); };
+
+let data = null, mode = store.get("mode") || "", picking = false, day = null;
+
+async function load(){
+  let got = null;
+  for (const u of CFG.feeds) {
+    try { const r = await fetch(u + (u.startsWith("http") ? "?t=" + Date.now() : ""), {cache:"no-store"}); if (r.ok) { got = await r.json(); break; } } catch(e) {}
+  }
+  if (got && got.classes) { data = got; try { localStorage.setItem("data", JSON.stringify(got)); } catch(e) {} $("#foot").textContent = ""; }
+  else { try { data = JSON.parse(store.get("data")); } catch(e) {} $("#foot").textContent = data ? "Нет связи — показана сохранённая версия." : ""; }
+  if (!data) { $("#app").innerHTML = '<div class="empty">Не удалось загрузить расписание. Проверьте интернет и нажмите ⟳.</div>'; $("#upd").textContent = "Нет данных"; return; }
+  const g = data.generated_at && new Date(data.generated_at);
+  $("#upd").textContent = g ? "Обновлено " + g.toLocaleString("ru-RU", {day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"}).replace(",", "") : "";
+  if (!mode || (mode !== "teacher" && !data.classes[mode])) { mode = ""; picking = true; }
+  render();
+}
+
+function allDates(list){
+  const m = new Map();
+  list.forEach(d => m.set(d.date, d.weekday));
+  return [...m].sort((a,b) => (toDate(a[0]) || 1e15) - (toDate(b[0]) || 1e15));
+}
+function pickDay(dates){
+  if (day && dates.some(x => x[0] === day)) return;
+  const t = today0(), f = dates.find(x => toDate(x[0]) && toDate(x[0]) >= t) || dates[dates.length-1];
+  day = f && f[0];
+}
+function tabsHtml(dates){
+  return `<div class="tabs" role="tablist">` + dates.map(([dt,wd]) =>
+    `<button class="tab" role="tab" data-d="${esc(dt)}" aria-selected="${dt===day}"><b>${SHORT[wd]||esc(wd)}</b><span>${esc(dt)}</span></button>`).join("") + `</div>`;
+}
+function bindTabs(fill){
+  document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
+    day = t.dataset.d;
+    document.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", x === t ? "true" : "false"));
+    t.scrollIntoView({behavior:"smooth", inline:"center", block:"nearest"});
+    fill();
+  });
+  const s = document.querySelector('.tab[aria-selected="true"]'); if (s) s.scrollIntoView({inline:"center", block:"nearest"});
+}
+// на какой звонок приходится первый урок (если день начинается не с 1-го звонка)
+function offsetFor(d, sl){
+  if (!d.start || !sl.length) return 0;
+  let o = sl.findIndex(b => b[0] === d.start);
+  if (o < 0) { let best = 1e9; sl.forEach((b,j) => { const df = Math.abs(mins(b[0]) - mins(d.start)); if (df < best) { best = df; o = j; } }); if (best > 15) o = -1; }
+  return o > 0 ? o : 0;
+}
+const slot = (d, sl, off, l) => (l.subject.startsWith("Внеур") && d.weekday !== "Четверг") ? null : sl[off + l.i - 1];
+const isRemote = l => /^дистанц/i.test(l.subject);
+
+function render(){
+  const chip = $("#chip");
+  if (picking) { chip.textContent = mode === "teacher" ? "👩‍🏫" : (mode || "?"); return renderPick(); }
+  if (mode === "teacher") { chip.textContent = "👩‍🏫"; return renderTeacher(); }
+  chip.textContent = mode; renderClass();
+}
+
+// ---------- выбор класса ----------
+function renderPick(){
+  const names = Object.keys(data.classes).sort((a,b) => normCls(a).localeCompare(normCls(b), "ru", {numeric:true}));
+  const grades = {}; names.forEach(n => (grades[parseInt(n)] ||= []).push(n));
+  $("#app").innerHTML = `<button class="me" id="me">👩‍🏫 ${esc(CFG.teacher.title)}</button><h2>Выбери класс</h2>` +
+    Object.keys(grades).map(g => `<div class="grade">` + grades[g].map(n => `<button data-c="${esc(n)}" aria-pressed="${n===mode}">${esc(n)}</button>`).join("") + `</div>`).join("");
+  $("#me").onclick = () => { mode = "teacher"; store.set("mode", mode); picking = false; render(); };
+  document.querySelectorAll(".grade button").forEach(b => b.onclick = () => { mode = b.dataset.c; store.set("mode", mode); picking = false; render(); });
+}
+
+// ---------- расписание класса ----------
+function renderClass(){
+  const days = data.classes[mode], dates = allDates(days); pickDay(dates);
+  $("#app").innerHTML = tabsHtml(dates) + `<div id="day"></div>`;
+  bindTabs(fillClass); fillClass();
+}
+function fillClass(){
+  const d = data.classes[mode].find(x => x.date === day), box = $("#day");
+  if (!d) { box.innerHTML = `<div class="empty">На этот день расписания для ${esc(mode)} нет.</div>`; return; }
+  if (d.date.startsWith("00.")) { box.innerHTML = `<div class="empty">Расписание на этот день ещё не составлено.</div>`; return; }
+  const sl = BELLS[d.weekday] || [], off = offsetFor(d, sl);
+  let html = "";
+  if (d.lessons.length && d.lessons.every(isRemote)) html += `<p class="note">🏠 Дистанционно — в школу не идём</p>`;
+  else if (d.start) html += `<p class="note">Начало в <b>${esc(d.start)}</b></p>`;
+  else if (d.start_raw) html += `<p class="note bad">Начало: «${esc(d.start_raw)}» — время в таблице записано с ошибкой.</p>`;
+  if (!d.lessons.length) { box.innerHTML = html + `<div class="empty">На этот день в таблице ничего нет.</div>`; return; }
+  const m = nowMin(), today = isToday(d.date), times = [];
+  const rows = d.lessons.map(l => {
+    const b = slot(d, sl, off, l); if (b && !isRemote(l)) times.push({s:mins(b[0]), e:mins(b[1]), i:l.i});
+    const now = today && b && m >= mins(b[0]) && m < mins(b[1]);
+    return `<li class="${now?"now":""}" style="${l.color?`--c:${esc(l.color)}`:""}"><span class="n">${l.i}</span>
+      <div class="t"><b>${esc(l.subject)}</b>${l.note?`<small>${esc(l.note)}</small>`:""}</div>
+      <div class="r">${l.room?`<strong>${esc(l.room)}</strong>`:""}${b?`<time>${b[0]}–${b[1]}</time>`:""}</div></li>`;
+  }).join("");
+  if (today && times.length) {
+    const fmt = x => x < 60 ? x + " мин" : `${x/60|0} ч ${x%60} мин`;
+    const cur = times.find(x => m >= x.s && m < x.e), nxt = times.find(x => x.s > m);
+    html += `<p class="note live">` + (cur ? `Идёт ${cur.i}-й урок · до звонка <b>${fmt(cur.e-m)}</b><span class="bar"><i style="width:${Math.round((m-cur.s)/(cur.e-cur.s)*100)}%"></i></span>`
+      : nxt ? `${nxt.i}-й урок через <b>${fmt(nxt.s-m)}</b>` : "Уроки закончились 🎉") + `</p>`;
+  }
+  box.innerHTML = html + `<ol>${rows}</ol>`;
+}
+
+// ---------- вкладка «Учитель» ----------
+function teacherMatch(cname, l){
+  const c = normCls(cname), T = CFG.teacher;
+  if (T.mathClasses.includes(c) && T.math.test(l.subject)) return true;
+  if (T.physicsClasses.includes(c) && T.physics.test(l.subject)) return true;
+  return false;
+}
+function renderTeacher(){
+  const dates = allDates(Object.values(data.classes).flat()); pickDay(dates);
+  const T = CFG.teacher;
+  $("#app").innerHTML = `<p class="note">Математика: <b>${T.mathClasses.join(", ")}</b> · физика: <b>${T.physicsClasses.join(", ")}</b></p>` + tabsHtml(dates) + `<div id="day"></div>`;
+  bindTabs(fillTeacher); fillTeacher();
+}
+function fillTeacher(){
+  const box = $("#day");
+  if (day.startsWith("00.")) { box.innerHTML = `<div class="empty">Расписание на этот день ещё не составлено.</div>`; return; }
+  const rows = [], remote = [], T = CFG.teacher, m = nowMin(), today = isToday(day);
+  for (const [cname, days] of Object.entries(data.classes)) {
+    const d = days.find(x => x.date === day); if (!d) continue;
+    const sl = BELLS[d.weekday] || [], off = offsetFor(d, sl), c = normCls(cname);
+    if ((T.mathClasses.includes(c) || T.physicsClasses.includes(c)) && d.lessons.length && d.lessons.every(isRemote)) remote.push(cname);
+    d.lessons.forEach(l => { if (teacherMatch(cname, l)) { const b = slot(d, sl, off, l); rows.push({cname, l, b, bell: b ? off + l.i : l.i}); } });
+  }
+  rows.sort((a,b) => (a.b ? mins(a.b[0]) : 9999) - (b.b ? mins(b.b[0]) : 9999) || a.cname.localeCompare(b.cname, "ru"));
+  let html = remote.length ? `<p class="note">🏠 Дистанционно (урока нет): <b>${remote.join(", ")}</b></p>` : "";
+  html += rows.length ? `<ol>` + rows.map(r => {
+    const now = today && r.b && m >= mins(r.b[0]) && m < mins(r.b[1]);
+    return `<li class="${now?"now":""}"><span class="n">${r.bell}</span>
+      <div class="t"><b>${esc(r.cname)}</b><small>${esc(r.l.subject)}${r.l.note ? " · " + esc(r.l.note) : ""}</small></div>
+      <div class="r">${r.l.room?`<strong>${esc(r.l.room)}</strong>`:""}${r.b?`<time>${r.b[0]}–${r.b[1]}</time>`:""}</div></li>`;
+  }).join("") + `</ol>` : (remote.length ? "" : `<div class="empty">В этот день ваших уроков в таблице нет.</div>`);
+  box.innerHTML = html;
+}
+
+$("#chip").onclick = () => { picking = !picking; if (!data) return; render(); };
+$("#ref").onclick = async () => { const b = $("#ref"); b.disabled = true; await load(); b.disabled = false; };
+document.addEventListener("visibilitychange", () => { if (!document.hidden && data) load(); });
+setInterval(() => { if (data && !picking && !document.hidden && $("#day")) (mode === "teacher" ? fillTeacher : fillClass)(); }, 30000);
+load();
+</script>
+</body>
+</html>
