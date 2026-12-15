@@ -75,7 +75,13 @@ li.meal{display:block;padding:8px 14px;font-size:13px;color:var(--mute);backgrou
 const CFG = {
   // Откуда берём расписание: сначала «живой» источник, потом копия рядом с сайтом.
   feeds: ["https://raw.githubusercontent.com/holytruy-ai/schedule/main/schedule.json", "schedule.json"],
-  mealAfter: [3, 6],   // после какого по счёту звонка можно идти есть (для всех классов)
+  // Питание по документу столовой: после какого звонка (по порядку в дне) класс идёт есть: [завтрак, обед]
+  // mon — понедельник, tue — вторник/среда/пятница, thu — четверг. Звонок 1 в пн и чт — классный час / внеурочка.
+  meals: [
+    {from: 5, to: 6,  mon: [1, 4], tue: [1, 4], thu: [2, 5]},
+    {from: 7, to: 8,  mon: [2, 6], tue: [2, 5], thu: [3, 6]},
+    {from: 9, to: 11, mon: [3, 7], tue: [3, 6], thu: [4, 7]}
+  ],
   // Вкладка «Учитель»: в каких классах какие предметы ведёте.
   teacher: {
     title: "Мои уроки",
@@ -168,6 +174,11 @@ function offsetFor(d, sl){
   if (o < 0) { let best = 1e9; sl.forEach((b,j) => { const df = Math.abs(mins(b[0]) - mins(d.start)); if (df < best) { best = df; o = j; } }); if (best > 15) o = -1; }
   return o > 0 ? o : 0;
 }
+function mealsFor(cls, weekday){
+  const g = parseInt(cls), r = CFG.meals.find(x => g >= x.from && g <= x.to); if (!r) return [];
+  const t = weekday === "Понедельник" ? r.mon : weekday === "Четверг" ? r.thu : r.tue;
+  return [[t[0], "Завтрак", "🍳"], [t[1], "Обед", "🍽"]];
+}
 const slot = (d, sl, off, l) => (l.subject.startsWith("Внеур") && d.weekday !== "Четверг") ? null : sl[off + l.i - 1];
 const isRemote = l => /^дистанц/i.test(l.subject);
 
@@ -206,6 +217,7 @@ function fillClass(){
   else if (d.start_raw) html += `<p class="note bad">Начало: «${esc(d.start_raw)}» — время в таблице записано с ошибкой.</p>`;
   if (!d.lessons.length) { box.innerHTML = html + `<div class="empty">На этот день в таблице ничего нет.</div>`; return; }
   const m = nowMin(), today = isToday(d.date), times = [], meals = [];
+  const ml = mealsFor(mode, d.weekday);
   const rows = d.lessons.map((l, k) => {
     const b = slot(d, sl, off, l); if (b && !isRemote(l)) times.push({s:mins(b[0]), e:mins(b[1]), i:l.i});
     const now = today && b && m >= mins(b[0]) && m < mins(b[1]);
@@ -213,14 +225,15 @@ function fillClass(){
       <div class="t"><b>${esc(l.subject)}</b>${l.note?`<small>${esc(l.note)}</small>`:""}</div>
       <div class="r">${l.room?`<strong>${esc(l.room)}</strong>`:""}${b?`<time>${b[0]}–${b[1]}</time>`:""}</div></li>`;
     const bell = off + l.i;
-    if (CFG.mealAfter.includes(bell) && b && k < d.lessons.length - 1) { const nx = sl[bell]; if (nx) meals.push({s: mins(b[1]), e: mins(nx[0])}); row += `<li class="meal" style="--i:${k}">🍽 Можно идти есть · ${nx ? b[1] + "–" + nx[0] : "после " + b[1]}</li>`; }
+    const mk = ml.find(x => x[0] === bell);
+    if (mk && b && !isRemote(l) && k < d.lessons.length - 1) { const nx = sl[bell]; if (nx) meals.push({s: mins(b[1]), e: mins(nx[0]), n: mk[1], ic: mk[2]}); row += `<li class="meal" style="--i:${k}">${mk[2]} ${mk[1]} · ${nx ? b[1] + "–" + nx[0] : "после " + b[1]}</li>`; }
     return row;
   }).join("");
   if (today && times.length) {
     const fmt = x => x < 60 ? x + " мин" : `${x/60|0} ч ${x%60} мин`;
-    const cur = times.find(x => m >= x.s && m < x.e), nxt = times.find(x => x.s > m);
+    const cur = times.find(x => m >= x.s && m < x.e), nxt = times.find(x => x.s > m), mw = meals.find(x => m >= x.s && m < x.e);
     html += `<p class="note live">` + (cur ? `Идёт ${cur.i}-й урок · до звонка <b>${fmt(cur.e-m)}</b><span class="bar"><i style="width:${Math.round((m-cur.s)/(cur.e-cur.s)*100)}%"></i></span>`
-      : meals.find(x => m >= x.s && m < x.e) ? `🍽 Можно идти есть · до <b>${fmt(meals.find(x => m >= x.s && m < x.e).e-m)}</b>` : nxt ? `${nxt.i}-й урок через <b>${fmt(nxt.s-m)}</b>` : "Уроки закончились 🎉") + `</p>`;
+      : mw ? `${mw.ic} ${mw.n} · можно идти, до <b>${fmt(mw.e-m)}</b>` : nxt ? `${nxt.i}-й урок через <b>${fmt(nxt.s-m)}</b>` : "Уроки закончились 🎉") + `</p>`;
   }
   box.innerHTML = html + `<ol>${rows}</ol>`;
 }
