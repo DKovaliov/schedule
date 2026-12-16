@@ -87,6 +87,7 @@ const CFG = {
     title: "Мои уроки",
     math: /алгеб|геом|матем|вер\s*и\s*стат/i,       // математические предметы
     mathClasses: ["6А", "6Г", "7Б", "9В", "9Г"],     // классы с математикой
+    extra: /проф\s*час|кл\.?\s*час|классн\w*\s*час|на севере/i,  // классные/проф. часы и «На севере жить» — показываем в этих же классах, если есть в расписании
     physics: /физик/i, physicsClasses: ["7А"]        // физика только здесь
   }
 };
@@ -269,7 +270,7 @@ function fillClass(){
 // ---------- вкладка «Учитель» ----------
 function teacherMatch(cname, l){
   const c = normCls(cname), T = CFG.teacher;
-  if (T.mathClasses.includes(c) && T.math.test(l.subject)) return true;
+  if (T.mathClasses.includes(c) && (T.math.test(l.subject) || T.extra.test(l.subject))) return true;
   if (T.physicsClasses.includes(c) && T.physics.test(l.subject)) return true;
   return false;
 }

@@ -268,32 +268,35 @@ def parse_table(table):
     if not rows:
         raise ValueError("пустая таблица")
 
-    # Шапка по сетке столбцов: объединённая ячейка повторяется в каждом столбце, который она занимает.
+    # Шапка по сетке столбцов (объединённая ячейка повторяется в каждом столбце, который она занимает).
+    # Если есть вторая строка шапки с профилями (С-Г, И-Т, Х-Б), логические столбцы берём из неё, а класс
+    # для столбца — по ячейке первой строки, в которой столбец НАЧИНАЕТСЯ (шапка в файлах бывает сдвинута).
     hdr = rows[0].cells
-    prof = [""] * len(hdr)  # вторая строка шапки с профилями (С-Г, И-Т, Х-Б), если есть
+    src = hdr
     if len(rows) > 1:
-        r1 = [clean(c.text) for c in rows[1].cells]
-        if sum(bool(PROF_RE.match(t)) for t in r1) >= 2:
-            prof = (r1 + [""] * len(hdr))[:len(hdr)]
-    classes, date_col = {}, None
-    j = 2  # столбцы 0-1: день недели и номера уроков
-    while j < len(hdr):
-        tc, k = hdr[j]._tc, j
-        while k + 1 < len(hdr) and hdr[k + 1]._tc is tc:
+        r1 = rows[1].cells
+        if sum(bool(PROF_RE.match(clean(c.text))) for c in r1) >= 2:
+            src = r1
+    groups, date_col, j = {}, None, 2  # столбцы 0-1: день недели и номера уроков
+    while j < min(len(hdr), len(src)):
+        k = j
+        while k + 1 < len(src) and src[k + 1]._tc is src[j]._tc:
             k += 1
-        h = clean(hdr[j].text)
-        base = re.sub(r"[\s«»\"]", "", h)  # '7 «В»' -> '7В'
-        if h.lower() == "дата":
+        h, t = clean(hdr[j].text), clean(src[j].text)
+        if h.lower() == "дата" or t.lower() == "дата":
             date_col = j
         elif h:
-            if k > j:  # класс разбит на профили: '10Б И-Т', '10Б Х-Б'
-                for n, col in enumerate(range(j, k + 1), start=1):
-                    classes[col] = f"{base} {prof[col] or n}"
-            else:
-                classes[j] = base
+            groups.setdefault(re.sub(r"[\s«»\"]", "", h), []).append((j, t if src is not hdr else ""))
         j = k + 1
     if date_col is None:
         raise ValueError("нет колонки «Дата»")
+    classes = {}  # столбец -> имя класса ('7В', '10А', '10Б И-Т')
+    for base, lst in groups.items():
+        if len(lst) == 1:
+            classes[lst[0][0]] = base
+        else:
+            for n, (col, p) in enumerate(lst, start=1):
+                classes[col] = f"{base} {p or n}"
 
     # группируем строки по дате
     days = []  # [(date, weekday, [rows])]
