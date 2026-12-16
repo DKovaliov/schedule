@@ -49,6 +49,10 @@ body{min-height:100vh;background:radial-gradient(60vmax 60vmax at 10% 0%,color-m
 .tab,.note,ol,.empty,.icon,.grade button{background:color-mix(in srgb,var(--card) 62%,transparent)}
 li.meal{display:block;padding:8px 14px;font-size:13px;color:var(--mute);background:var(--now);border-left-color:transparent}
 @media(min-width:768px){main{max-width:760px;padding:28px 24px 20px}}
+.tab{position:relative}
+.pin{position:absolute;top:3px;right:5px;font-size:12px;font-style:normal;line-height:1;pointer-events:none}
+.grade button{min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;line-height:1.1}
+.grade button small{font-size:13px;font-weight:600;color:var(--mute)}
 .tab,.grade button,.me,.icon,.chip{transition:background .25s,color .25s,border-color .25s,transform .15s}
 .tab:active,.grade button:active,.me:active,.icon:active,.chip:active{transform:scale(.95)}
 @media(prefers-reduced-motion:no-preference){
@@ -75,6 +79,8 @@ li.meal{display:block;padding:8px 14px;font-size:13px;color:var(--mute);backgrou
 const CFG = {
   // Откуда берём расписание: сначала свой schedule.json (его обновляет GitHub Actions), запасной — файл школьника.
   feeds: ["schedule.json", "https://raw.githubusercontent.com/holytruy-ai/schedule/main/schedule.json"],
+  nextDayAt: "16:00",   // после этого времени сайт по умолчанию показывает следующий день
+  pin: "📍",            // значок над днём, на который сейчас стоит смотреть
   // Питание по документу столовой: после какого звонка (по порядку в дне) класс идёт есть: [завтрак, обед]
   // mon — понедельник, tue — вторник/среда/пятница, thu — четверг. Звонок 1 в пн и чт — классный час / внеурочка.
   meals: [
@@ -151,14 +157,20 @@ function weekDates(){
   const cur = all.filter(x => { const d = toDate(x[0]); return !d || d >= mon; });
   return cur.length ? cur : all;
 }
+// День, на который сейчас стоит смотреть: до nextDayAt — сегодня, после — следующий (ближайший из имеющихся)
+function recDay(dates){
+  const t = today0(); if (nowMin() >= mins(CFG.nextDayAt)) t.setDate(t.getDate() + 1);
+  const f = dates.find(x => { const d = toDate(x[0]); return d && d >= t; });
+  return (f || dates[dates.length - 1] || [null])[0];
+}
 function pickDay(dates){
   if (day && dates.some(x => x[0] === day)) return;
-  const t = today0(), f = dates.find(x => toDate(x[0]) && toDate(x[0]) >= t) || dates[dates.length-1];
-  day = f && f[0];
+  day = recDay(dates);
 }
 function tabsHtml(dates){
+  const rec = recDay(dates);
   return `<div class="tabs" role="tablist">` + dates.map(([dt,wd]) =>
-    `<button class="tab" role="tab" data-d="${esc(dt)}" aria-selected="${dt===day}"><b>${SHORT[wd]||esc(wd)}</b><span>${esc(dt)}</span></button>`).join("") + `</div>`;
+    `<button class="tab" role="tab" data-d="${esc(dt)}" aria-selected="${dt===day}"><b>${SHORT[wd]||esc(wd)}</b><span>${esc(dt)}</span>${dt===rec ? `<i class="pin" title="Смотреть сюда">${CFG.pin}</i>` : ""}</button>`).join("") + `</div>`;
 }
 function bindTabs(fill){
   document.querySelectorAll(".tab:not(.ptab)").forEach(t => t.onclick = () => {
@@ -215,8 +227,9 @@ function render(){
 function renderPick(){
   const names = Object.keys(data.classes).sort((a,b) => normCls(a).localeCompare(normCls(b), "ru", {numeric:true}));
   const grades = {}; names.forEach(n => (grades[parseInt(n)] ||= []).push(n));
+  const lbl = n => { const [b, p] = n.split(" "); return esc(b) + (p ? `<small>${esc(p)}</small>` : ""); };
   $("#app").innerHTML = `<button class="me" id="me">👩‍🏫 ${esc(CFG.teacher.title)}</button><h2>Выбери класс</h2>` +
-    Object.keys(grades).map(g => `<div class="grade">` + grades[g].map((n, i) => `<button style="--i:${i}" data-c="${esc(n)}" aria-pressed="${n === mode}">${esc(n)}</button>`).join("") + `</div>`).join("");
+    Object.keys(grades).map(g => `<div class="grade">` + grades[g].map((n, i) => `<button style="--i:${i}" data-c="${esc(n)}" aria-pressed="${n === mode}">${lbl(n)}</button>`).join("") + `</div>`).join("");
   const go = k => { animateNext = true; mode = k; store.set("mode", k); picking = false; render(); };
   $("#me").onclick = () => go("teacher");
   document.querySelectorAll(".grade button").forEach(b => b.onclick = () => go(b.dataset.c));
