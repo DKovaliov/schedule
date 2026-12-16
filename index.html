@@ -173,7 +173,7 @@ function bindTabs(fill){
 function offsetFor(d, sl){
   if (!d.start || !sl.length) return 0;
   let o = sl.findIndex(b => b[0] === d.start);
-  if (o < 0) { let best = 1e9; sl.forEach((b,j) => { const df = Math.abs(mins(b[0]) - mins(d.start)); if (df < best) { best = df; o = j; } }); if (best > 15) o = -1; }
+  if (o < 0) { let best = 1e9; sl.forEach((b,j) => { const df = Math.abs(mins(b[0]) - mins(d.start)); if (df < best) { best = df; o = j; } }); }
   return o > 0 ? o : 0;
 }
 function mealsFor(cls, weekday){
@@ -182,6 +182,12 @@ function mealsFor(cls, weekday){
   return [[t[0], "Завтрак", "🍳"], [t[1], "Обед", "🍽"]];
 }
 const slot = (d, sl, off, l) => (l.subject.startsWith("Внеур") && d.weekday !== "Четверг") ? null : sl[off + l.i - 1];
+const numLabel = (wd, off, l, b) => {
+  if (!b) return "•";
+  const k = off + l.i, n = (wd === "Понедельник" || wd === "Четверг") ? k - 1 : k;
+  return n > 0 ? n : "•";
+};
+const lessonName = n => n === "•" ? "занятие" : n + "-й урок";
 const isRemote = l => /^дистанц/i.test(l.subject);
 // «Дистанционно» — не урок (пометка дня); «Физ-разал» -> «Физ-ра» + место «зал»
 function fixData(dt){
@@ -230,15 +236,15 @@ function fillClass(){
   const sl = BELLS[d.weekday] || [], off = offsetFor(d, sl);
   let html = "";
   if (d.remote || (d.lessons.length && d.lessons.every(isRemote))) html += `<p class="note">🏠 Дистанционно</p>`;
-  else if (d.start) html += `<p class="note">Начало в <b>${esc(d.start)}</b></p>`;
+  else if (d.start) { const s0 = sl[off] ? sl[off][0] : d.start; html += `<p class="note">Начало в <b>${s0}</b>${s0 !== d.start ? ` <small style="color:var(--mute)">(в таблице «${esc(d.start_raw || d.start)}»)</small>` : ""}</p>`; }
   else if (d.start_raw) html += `<p class="note bad">Начало: «${esc(d.start_raw)}» — время в таблице записано с ошибкой.</p>`;
   if (!d.lessons.length) { box.innerHTML = html + (d.remote ? "" : `<div class="empty">На этот день в таблице ничего нет.</div>`); return; }
   const m = nowMin(), today = isToday(d.date), times = [], meals = [];
   const ml = mealsFor(mode, d.weekday);
   const rows = d.lessons.map((l, k) => {
-    const b = slot(d, sl, off, l); if (b && !isRemote(l) && !d.remote) times.push({s:mins(b[0]), e:mins(b[1]), i:off + l.i});
+    const b = slot(d, sl, off, l); if (b && !isRemote(l) && !d.remote) times.push({s:mins(b[0]), e:mins(b[1]), i:numLabel(d.weekday, off, l, b)});
     const now = today && b && m >= mins(b[0]) && m < mins(b[1]);
-    let row = `<li class="${now?"now":""}" style="--i:${k};${l.color?`--c:${esc(l.color)}`:""}"><span class="n">${off + l.i}</span>
+    let row = `<li class="${now?"now":""}" style="--i:${k};${l.color?`--c:${esc(l.color)}`:""}"><span class="n">${numLabel(d.weekday, off, l, b)}</span>
       <div class="t"><b>${esc(l.subject)}</b>${l.note?`<small>${esc(l.note)}</small>`:""}</div>
       <div class="r">${l.room?`<strong>${esc(l.room)}</strong>`:""}${b?`<time>${b[0]}–${b[1]}</time>`:""}</div></li>`;
     const bell = off + l.i;
@@ -249,8 +255,8 @@ function fillClass(){
   if (today && times.length) {
     const fmt = x => x < 60 ? x + " мин" : `${x/60|0} ч ${x%60} мин`;
     const cur = times.find(x => m >= x.s && m < x.e), nxt = times.find(x => x.s > m), mw = meals.find(x => m >= x.s && m < x.e);
-    html += `<p class="note live">` + (cur ? `Идёт ${cur.i}-й урок · до звонка <b>${fmt(cur.e-m)}</b><span class="bar"><i style="width:${Math.round((m-cur.s)/(cur.e-cur.s)*100)}%"></i></span>`
-      : mw ? `${mw.ic} ${mw.n} · можно идти, до <b>${fmt(mw.e-m)}</b>` : nxt ? `${nxt.i}-й урок через <b>${fmt(nxt.s-m)}</b>` : "Уроки закончились 🎉") + `</p>`;
+    html += `<p class="note live">` + (cur ? `Идёт ${lessonName(cur.i)} · до звонка <b>${fmt(cur.e-m)}</b><span class="bar"><i style="width:${Math.round((m-cur.s)/(cur.e-cur.s)*100)}%"></i></span>`
+      : mw ? `${mw.ic} ${mw.n} · можно идти, до <b>${fmt(mw.e-m)}</b>` : nxt ? `${nxt.i === "•" ? "Занятие" : nxt.i + "-й урок"} через <b>${fmt(nxt.s-m)}</b>` : "Уроки закончились 🎉") + `</p>`;
   }
   box.innerHTML = html + `<ol>${rows}</ol>`;
 }
@@ -280,13 +286,13 @@ function fillTeacher(){
     if (T.mathClasses.includes(c) || T.physicsClasses.includes(c)) {
       if (d.remote || (d.lessons.length && d.lessons.every(isRemote))) { remote.push(cname); continue; }
     }
-    d.lessons.forEach(l => { if (teacherMatch(cname, l)) { const b = slot(d, sl, off, l); rows.push({cname, l, b, bell: b ? off + l.i : l.i}); } });
+    d.lessons.forEach(l => { if (teacherMatch(cname, l)) { const b = slot(d, sl, off, l); rows.push({cname, l, b, num: numLabel(d.weekday, off, l, b)}); } });
   }
   rows.sort((a,b) => (a.b ? mins(a.b[0]) : 9999) - (b.b ? mins(b.b[0]) : 9999) || a.cname.localeCompare(b.cname, "ru"));
   let html = remote.length ? `<p class="note">🏠 Дистанционно (урока нет): <b>${remote.join(", ")}</b></p>` : "";
   html += rows.length ? `<ol>` + rows.map((r, i) => {
     const now = today && r.b && m >= mins(r.b[0]) && m < mins(r.b[1]);
-    return `<li class="${now?"now":""}" style="--i:${i}"><span class="n">${r.bell}</span>
+    return `<li class="${now?"now":""}" style="--i:${i}"><span class="n">${r.num}</span>
       <div class="t"><b>${esc(r.cname)}</b><small>${esc(r.l.subject)}${r.l.note ? " · " + esc(r.l.note) : ""}</small></div>
       <div class="r">${r.l.room?`<strong>${esc(r.l.room)}</strong>`:""}${r.b?`<time>${r.b[0]}–${r.b[1]}</time>`:""}</div></li>`;
   }).join("") + `</ol>` : (remote.length ? "" : `<div class="empty">В этот день ваших уроков в таблице нет.</div>`);
