@@ -115,10 +115,10 @@ let animateNext = true;
 let data = null, mode = store.get("mode") || "", picking = false, day = null;
 
 async function load(force){
-  if (!data) { try { const c = JSON.parse(store.get("data")); if (c && c.classes) { data = c; show(); } } catch(e) {} }   // сразу показываем сохранённое
+  if (!data) { try { const c = JSON.parse(store.get("data")); if (c && c.classes) { data = fixData(c); show(); } } catch(e) {} }   // сразу показываем сохранённое
   let got = null;
   for (const u of CFG.feeds) {
-    try { const r = await fetch(u + (u.startsWith("http") ? "?t=" + Date.now() : ""), {cache:"no-store"}); if (r.ok) { got = await r.json(); break; } } catch(e) {}
+    try { const r = await fetch(u + (u.startsWith("http") ? "?t=" + Date.now() : ""), {cache:"no-store"}); if (r.ok) { got = fixData(await r.json()); break; } } catch(e) {}
   }
   if (got && got.classes) {
     try { localStorage.setItem("data", JSON.stringify(got)); } catch(e) {}
@@ -159,13 +159,13 @@ function tabsHtml(dates){
     `<button class="tab" role="tab" data-d="${esc(dt)}" aria-selected="${dt===day}"><b>${SHORT[wd]||esc(wd)}</b><span>${esc(dt)}</span></button>`).join("") + `</div>`;
 }
 function bindTabs(fill){
-  document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
+  document.querySelectorAll(".tab:not(.ptab)").forEach(t => t.onclick = () => {
     day = t.dataset.d; animateNext = true;
-    document.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", x === t ? "true" : "false"));
+    document.querySelectorAll(".tab:not(.ptab)").forEach(x => x.setAttribute("aria-selected", x === t ? "true" : "false"));
     t.scrollIntoView({behavior:"smooth", inline:"center", block:"nearest"});
     fill();
   });
-  const s = document.querySelector('.tab[aria-selected="true"]'); if (s) s.scrollIntoView({inline:"center", block:"nearest"});
+  const s = document.querySelector('.tab:not(.ptab)[aria-selected="true"]'); if (s) s.scrollIntoView({inline:"center", block:"nearest"});
 }
 // на какой звонок приходится первый урок (если день начинается не с 1-го звонка)
 function offsetFor(d, sl){
@@ -181,6 +181,23 @@ function mealsFor(cls, weekday){
 }
 const slot = (d, sl, off, l) => (l.subject.startsWith("Внеур") && d.weekday !== "Четверг") ? null : sl[off + l.i - 1];
 const isRemote = l => /^дистанц/i.test(l.subject);
+const PROF = {"И-Т": "Инфотех", "Х-Б": "Хим-био", "С-Г": "Соцгум"};
+const baseOf = n => n.split(" ")[0], profOf = n => n.split(" ")[1] || "";
+const profLabel = p => PROF[p] || p;
+// «Дистанционно» — не урок (пометка дня); «Физ-разал» -> «Физ-ра» + место «зал»
+function fixData(dt){
+  if (!dt || !dt.classes) return dt;
+  for (const days of Object.values(dt.classes)) for (const d of days) {
+    const L = d.lessons;
+    if (L.length && L[0].subject === "Дистанционно" && L[0].i === 1) { d.remote = true; L.shift(); L.forEach(l => l.i--); }
+    L.forEach(l => {
+      const m = /^(физ-?ра)\s*зал$/i.exec(l.subject);
+      if (m) { l.subject = "Физ-ра"; if (!l.room) l.room = "зал"; }
+      if (l.room) l.room = l.room.replace(/\/+$/, "");
+    });
+  }
+  return dt;
+}
 
 function render(){
   const chip = $("#chip");
@@ -190,19 +207,30 @@ function render(){
 }
 
 // ---------- выбор класса ----------
+let pickBase = null;
 function renderPick(){
   const names = Object.keys(data.classes).sort((a,b) => normCls(a).localeCompare(normCls(b), "ru", {numeric:true}));
-  const grades = {}; names.forEach(n => (grades[parseInt(n)] ||= []).push(n));
-  $("#app").innerHTML = `<button class="me" id="me">👩‍🏫 ${esc(CFG.teacher.title)}</button><h2>Выбери класс</h2>` +
-    Object.keys(grades).map(g => `<div class="grade">` + grades[g].map(n => `<button style="--i:${grades[g].indexOf(n)}" data-c="${esc(n)}" aria-pressed="${n===mode}">${esc(n)}</button>`).join("") + `</div>`).join("");
-  $("#me").onclick = () => { animateNext = true; mode = "teacher"; store.set("mode", mode); picking = false; render(); };
-  document.querySelectorAll(".grade button").forEach(b => b.onclick = () => { animateNext = true; mode = b.dataset.c; store.set("mode", mode); picking = false; render(); });
+  const bases = {}; names.forEach(n => (bases[baseOf(n)] ||= []).push(n));
+  const grades = {}; Object.keys(bases).forEach(b => (grades[parseInt(b)] ||= []).push(b));
+  const cur = mode ? baseOf(mode) : "";
+  let html = `<button class="me" id="me">👩‍🏫 ${esc(CFG.teacher.title)}</button><h2>Выбери класс</h2>` +
+    Object.keys(grades).map(g => `<div class="grade">` + grades[g].map((b, i) => `<button style="--i:${i}" data-b="${esc(b)}" aria-pressed="${b === cur || b === pickBase}">${esc(b)}</button>`).join("") + `</div>`).join("");
+  if (pickBase && bases[pickBase]) html += `<h2>${esc(pickBase)} — выбери профиль</h2><div class="grade">` +
+    bases[pickBase].map((k, i) => `<button style="--i:${i}" data-k="${esc(k)}" aria-pressed="${k === mode}">${esc(profLabel(profOf(k)))}</button>`).join("") + `</div>`;
+  $("#app").innerHTML = html;
+  const go = k => { animateNext = true; mode = k; store.set("mode", k); picking = false; pickBase = null; render(); };
+  $("#me").onclick = () => go("teacher");
+  document.querySelectorAll("[data-b]").forEach(b => b.onclick = () => { const v = bases[b.dataset.b]; if (v.length > 1) { pickBase = b.dataset.b; renderPick(); } else go(v[0]); });
+  document.querySelectorAll("[data-k]").forEach(b => b.onclick = () => go(b.dataset.k));
 }
 
 // ---------- расписание класса ----------
 function renderClass(){
   const dates = weekDates(); pickDay(dates);
-  $("#app").innerHTML = tabsHtml(dates) + `<div id="day"></div>`;
+  const sibs = Object.keys(data.classes).filter(k => baseOf(k) === baseOf(mode));
+  const prof = sibs.length > 1 ? `<div class="tabs">` + sibs.map(k => `<button class="tab ptab" data-k="${esc(k)}" aria-selected="${k === mode}"><b>${esc(profLabel(profOf(k)))}</b></button>`).join("") + `</div>` : "";
+  $("#app").innerHTML = prof + tabsHtml(dates) + `<div id="day"></div>`;
+  document.querySelectorAll(".ptab").forEach(b => b.onclick = () => { animateNext = true; mode = b.dataset.k; store.set("mode", mode); render(); });
   bindTabs(fillClass); fillClass();
 }
 function fillClass(){
@@ -212,21 +240,21 @@ function fillClass(){
   if (d.date.startsWith("00.")) { box.innerHTML = `<div class="empty">Расписание на этот день ещё не составлено.</div>`; return; }
   const sl = BELLS[d.weekday] || [], off = offsetFor(d, sl);
   let html = "";
-  if (d.lessons.length && d.lessons.every(isRemote)) html += `<p class="note">🏠 Дистанционно — в школу не идём</p>`;
+  if (d.remote || (d.lessons.length && d.lessons.every(isRemote))) html += `<p class="note">🏠 Дистанционно</p>`;
   else if (d.start) html += `<p class="note">Начало в <b>${esc(d.start)}</b></p>`;
   else if (d.start_raw) html += `<p class="note bad">Начало: «${esc(d.start_raw)}» — время в таблице записано с ошибкой.</p>`;
-  if (!d.lessons.length) { box.innerHTML = html + `<div class="empty">На этот день в таблице ничего нет.</div>`; return; }
+  if (!d.lessons.length) { box.innerHTML = html + (d.remote ? "" : `<div class="empty">На этот день в таблице ничего нет.</div>`); return; }
   const m = nowMin(), today = isToday(d.date), times = [], meals = [];
   const ml = mealsFor(mode, d.weekday);
   const rows = d.lessons.map((l, k) => {
-    const b = slot(d, sl, off, l); if (b && !isRemote(l)) times.push({s:mins(b[0]), e:mins(b[1]), i:l.i});
+    const b = slot(d, sl, off, l); if (b && !isRemote(l) && !d.remote) times.push({s:mins(b[0]), e:mins(b[1]), i:off + l.i});
     const now = today && b && m >= mins(b[0]) && m < mins(b[1]);
-    let row = `<li class="${now?"now":""}" style="--i:${k};${l.color?`--c:${esc(l.color)}`:""}"><span class="n">${l.i}</span>
+    let row = `<li class="${now?"now":""}" style="--i:${k};${l.color?`--c:${esc(l.color)}`:""}"><span class="n">${off + l.i}</span>
       <div class="t"><b>${esc(l.subject)}</b>${l.note?`<small>${esc(l.note)}</small>`:""}</div>
       <div class="r">${l.room?`<strong>${esc(l.room)}</strong>`:""}${b?`<time>${b[0]}–${b[1]}</time>`:""}</div></li>`;
     const bell = off + l.i;
     const mk = ml.find(x => x[0] === bell);
-    if (mk && b && !isRemote(l) && k < d.lessons.length - 1) { const nx = sl[bell]; if (nx) meals.push({s: mins(b[1]), e: mins(nx[0]), n: mk[1], ic: mk[2]}); row += `<li class="meal" style="--i:${k}">${mk[2]} ${mk[1]} · ${nx ? b[1] + "–" + nx[0] : "после " + b[1]}</li>`; }
+    if (mk && b && !isRemote(l) && !d.remote && k < d.lessons.length - 1) { const nx = sl[bell]; if (nx) meals.push({s: mins(b[1]), e: mins(nx[0]), n: mk[1], ic: mk[2]}); row += `<li class="meal" style="--i:${k}">${mk[2]} ${mk[1]} · ${nx ? b[1] + "–" + nx[0] : "после " + b[1]}</li>`; }
     return row;
   }).join("");
   if (today && times.length) {
@@ -259,7 +287,9 @@ function fillTeacher(){
   for (const [cname, days] of Object.entries(data.classes)) {
     const d = days.find(x => x.date === day); if (!d) continue;
     const sl = BELLS[d.weekday] || [], off = offsetFor(d, sl), c = normCls(cname);
-    if ((T.mathClasses.includes(c) || T.physicsClasses.includes(c)) && d.lessons.length && d.lessons.every(isRemote)) remote.push(cname);
+    if (T.mathClasses.includes(c) || T.physicsClasses.includes(c)) {
+      if (d.remote || (d.lessons.length && d.lessons.every(isRemote))) { remote.push(cname); continue; }
+    }
     d.lessons.forEach(l => { if (teacherMatch(cname, l)) { const b = slot(d, sl, off, l); rows.push({cname, l, b, bell: b ? off + l.i : l.i}); } });
   }
   rows.sort((a,b) => (a.b ? mins(a.b[0]) : 9999) - (b.b ? mins(b.b[0]) : 9999) || a.cname.localeCompare(b.cname, "ru"));

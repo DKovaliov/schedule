@@ -260,27 +260,45 @@ def parse(docx_path):
     return out
 
 
+PROF_RE = re.compile(r"^[А-ЯЁA-Z]{1,3}-[А-ЯЁA-Z]{1,3}$")
+
+
 def parse_table(table):
     rows = table.rows
     if not rows:
         raise ValueError("пустая таблица")
 
-    header = [clean(c.text) for c in uniq_cells(rows[0])]
-    # header[0] = пустая (день + номера), дальше классы и «Дата»
-    classes = {}
-    date_col = None
-    for i, h in enumerate(header[1:], start=2):  # индекс в строке данных
+    # Шапка по сетке столбцов: объединённая ячейка повторяется в каждом столбце, который она занимает.
+    hdr = rows[0].cells
+    prof = [""] * len(hdr)  # вторая строка шапки с профилями (С-Г, И-Т, Х-Б), если есть
+    if len(rows) > 1:
+        r1 = [clean(c.text) for c in rows[1].cells]
+        if sum(bool(PROF_RE.match(t)) for t in r1) >= 2:
+            prof = (r1 + [""] * len(hdr))[:len(hdr)]
+    classes, date_col = {}, None
+    j = 2  # столбцы 0-1: день недели и номера уроков
+    while j < len(hdr):
+        tc, k = hdr[j]._tc, j
+        while k + 1 < len(hdr) and hdr[k + 1]._tc is tc:
+            k += 1
+        h = clean(hdr[j].text)
+        base = re.sub(r"[\s«»\"]", "", h)  # '7 «В»' -> '7В'
         if h.lower() == "дата":
-            date_col = i
+            date_col = j
         elif h:
-            classes[i] = re.sub(r"[\s«»\"]", "", h)  # '7 «В»' -> '7В'
+            if k > j:  # класс разбит на профили: '10Б И-Т', '10Б Х-Б'
+                for n, col in enumerate(range(j, k + 1), start=1):
+                    classes[col] = f"{base} {prof[col] or n}"
+            else:
+                classes[j] = base
+        j = k + 1
     if date_col is None:
         raise ValueError("нет колонки «Дата»")
 
     # группируем строки по дате
     days = []  # [(date, weekday, [rows])]
     for row in rows[1:]:
-        cells = uniq_cells(row)
+        cells = row.cells
         if len(cells) <= date_col:
             continue
         date = clean(cells[date_col].text)
@@ -296,6 +314,8 @@ def parse_table(table):
         for col, cname in classes.items():
             start, start_raw, lessons = None, None, []
             for cells in group:
+                if col >= len(cells):
+                    continue
                 cell = cells[col]
                 text = clean(cell.text)
                 if not text:
