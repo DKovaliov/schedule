@@ -183,9 +183,6 @@ function mealsFor(cls, weekday){
 }
 const slot = (d, sl, off, l) => (l.subject.startsWith("Внеур") && d.weekday !== "Четверг") ? null : sl[off + l.i - 1];
 const isRemote = l => /^дистанц/i.test(l.subject);
-const PROF = {"И-Т": "Инфотех", "Х-Б": "Хим-био", "С-Г": "Соцгум"};
-const baseOf = n => n.split(" ")[0], profOf = n => n.split(" ")[1] || "";
-const profLabel = p => PROF[p] || p;
 // «Дистанционно» — не урок (пометка дня); «Физ-разал» -> «Физ-ра» + место «зал»
 function fixData(dt){
   if (!dt || !dt.classes) return dt;
@@ -209,30 +206,20 @@ function render(){
 }
 
 // ---------- выбор класса ----------
-let pickBase = null;
 function renderPick(){
   const names = Object.keys(data.classes).sort((a,b) => normCls(a).localeCompare(normCls(b), "ru", {numeric:true}));
-  const bases = {}; names.forEach(n => (bases[baseOf(n)] ||= []).push(n));
-  const grades = {}; Object.keys(bases).forEach(b => (grades[parseInt(b)] ||= []).push(b));
-  const cur = mode ? baseOf(mode) : "";
-  let html = `<button class="me" id="me">👩‍🏫 ${esc(CFG.teacher.title)}</button><h2>Выбери класс</h2>` +
-    Object.keys(grades).map(g => `<div class="grade">` + grades[g].map((b, i) => `<button style="--i:${i}" data-b="${esc(b)}" aria-pressed="${b === cur || b === pickBase}">${esc(b)}</button>`).join("") + `</div>`).join("");
-  if (pickBase && bases[pickBase]) html += `<h2>${esc(pickBase)} — выбери профиль</h2><div class="grade">` +
-    bases[pickBase].map((k, i) => `<button style="--i:${i}" data-k="${esc(k)}" aria-pressed="${k === mode}">${esc(profLabel(profOf(k)))}</button>`).join("") + `</div>`;
-  $("#app").innerHTML = html;
-  const go = k => { animateNext = true; mode = k; store.set("mode", k); picking = false; pickBase = null; render(); };
+  const grades = {}; names.forEach(n => (grades[parseInt(n)] ||= []).push(n));
+  $("#app").innerHTML = `<button class="me" id="me">👩‍🏫 ${esc(CFG.teacher.title)}</button><h2>Выбери класс</h2>` +
+    Object.keys(grades).map(g => `<div class="grade">` + grades[g].map((n, i) => `<button style="--i:${i}" data-c="${esc(n)}" aria-pressed="${n === mode}">${esc(n)}</button>`).join("") + `</div>`).join("");
+  const go = k => { animateNext = true; mode = k; store.set("mode", k); picking = false; render(); };
   $("#me").onclick = () => go("teacher");
-  document.querySelectorAll("[data-b]").forEach(b => b.onclick = () => { const v = bases[b.dataset.b]; if (v.length > 1) { pickBase = b.dataset.b; renderPick(); } else go(v[0]); });
-  document.querySelectorAll("[data-k]").forEach(b => b.onclick = () => go(b.dataset.k));
+  document.querySelectorAll(".grade button").forEach(b => b.onclick = () => go(b.dataset.c));
 }
 
 // ---------- расписание класса ----------
 function renderClass(){
   const dates = weekDates(); pickDay(dates);
-  const sibs = Object.keys(data.classes).filter(k => baseOf(k) === baseOf(mode));
-  const prof = sibs.length > 1 ? `<div class="tabs">` + sibs.map(k => `<button class="tab ptab" data-k="${esc(k)}" aria-selected="${k === mode}"><b>${esc(profLabel(profOf(k)))}</b></button>`).join("") + `</div>` : "";
-  $("#app").innerHTML = prof + tabsHtml(dates) + `<div id="day"></div>`;
-  document.querySelectorAll(".ptab").forEach(b => b.onclick = () => { animateNext = true; mode = b.dataset.k; store.set("mode", mode); render(); });
+  $("#app").innerHTML = tabsHtml(dates) + `<div id="day"></div>`;
   bindTabs(fillClass); fillClass();
 }
 function fillClass(){
