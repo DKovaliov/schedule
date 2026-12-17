@@ -100,6 +100,7 @@ const CFG = {
   teacher: {
     title: "Мои уроки",
     home: /проф\s*час|кл\.?\s*час|классн\w*\s*час|на севере/i,   // что показывать в классе, где вы классный руководитель
+    grades: {"Матем": [5, 6], "Алгебра": [7, 11], "Геометрия": [7, 11], "Вер и стат": [7, 11]},   // в каких параллелях предмет бывает (остальные — без ограничений)
     skip: /^(дистанц|внеур|проф|кл\.?\s*час|классн)/i              // эти названия не предлагаем в списке предметов
   }
 };
@@ -206,17 +207,24 @@ const numLabel = (wd, off, l, b) => {
 };
 const lessonName = n => n === "•" ? "занятие" : n + "-й урок";
 const isRemote = l => /^дистанц/i.test(l.subject);
-// «Дистанционно» — не урок (пометка дня); «Физ-разал» -> «Физ-ра» + место «зал»
+// «Дистанционно» и «Тренировочный экзамен» — не уроки, а пометка дня; «Физ-разал» -> «Физ-ра» + место «зал»; мусор («\», одиночная «К») убираем
+const STATUS = /^(дистанционно|тренировочный\s+[эз]кзамен)$/i;
 function fixData(dt){
   if (!dt || !dt.classes) return dt;
   for (const days of Object.values(dt.classes)) for (const d of days) {
-    const L = d.lessons;
-    if (L.length && L[0].subject === "Дистанционно" && L[0].i === 1) { d.remote = true; L.shift(); L.forEach(l => l.i--); }
+    let L = d.lessons;
     L.forEach(l => {
-      const m = /^(физ-?ра)\s*зал$/i.exec(l.subject);
-      if (m) { l.subject = "Физ-ра"; if (!l.room) l.room = "зал"; }
+      const m = /^[КK]$/i.test(l.subject.trim()) && /^(\d{1,2})[.:](\d{2})\s+(.+)$/.exec(l.room || "");   // «К 08.10 Физ-ра зал» склеилось в одну ячейку
+      if (m) { if (!d.start) { d.start = m[1].padStart(2, "0") + ":" + m[2]; d.start_raw = "К " + m[1] + "." + m[2]; } l.subject = m[3]; l.room = null; }
+      const f = /^(физ-?ра)\s*зал$/i.exec(l.subject);
+      if (f) { l.subject = "Физ-ра"; if (!l.room) l.room = "зал"; }
       if (l.room) l.room = l.room.replace(/\/+$/, "");
     });
+    const k = L.findIndex(l => STATUS.test(l.subject.trim()));
+    if (k >= 0 && (k === 0 || /[эз]кзамен/i.test(L[k].subject))) { d.remote = true; d.status = /[эз]кзамен/i.test(L[k].subject) ? "Тренировочный экзамен" : "Дистанционно"; L.splice(k, 1); }
+    L = L.filter(l => /[A-Za-zА-Яа-яЁё]{2}/.test(l.subject));
+    L.forEach((l, j) => l.i = j + 1);
+    d.lessons = L;
   }
   return dt;
 }
@@ -255,7 +263,7 @@ function fillClass(){
   if (d.date.startsWith("00.")) { box.innerHTML = `<div class="empty">Расписание на этот день ещё не составлено.</div>`; return; }
   const sl = BELLS[d.weekday] || [], off = offsetFor(d, sl);
   let html = "";
-  if (d.remote || (d.lessons.length && d.lessons.every(isRemote))) html += `<p class="note">🏠 Дистанционно</p>`;
+  if (d.remote || (d.lessons.length && d.lessons.every(isRemote))) { const st = d.status || "Дистанционно"; html += `<p class="note">${/экзамен/i.test(st) ? "📝" : "🏠"} ${esc(st)}</p>`; }
   else if (d.start) { const s0 = sl[off] ? sl[off][0] : d.start; html += `<p class="note">Начало в <b>${s0}</b>${s0 !== d.start ? ` <small style="color:var(--mute)">(в таблице «${esc(d.start_raw || d.start)}»)</small>` : ""}</p>`; }
   else if (d.start_raw) html += `<p class="note bad">Начало: «${esc(d.start_raw)}» — время в таблице записано с ошибкой.</p>`;
   if (!d.lessons.length) { box.innerHTML = html + (d.remote ? "" : `<div class="empty">На этот день в таблице ничего нет.</div>`); return; }
@@ -287,10 +295,11 @@ const saveP = () => store.set("prof", JSON.stringify(P));
 const encP = o => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const decP = t => JSON.parse(decodeURIComponent(escape(atob(t.replace(/-/g, "+").replace(/_/g, "/")))));
 const validP = p => p && Array.isArray(p.subs) && Array.isArray(p.home) && p.subs.length < 40 && p.subs.every(x => x && typeof x.n === "string" && Array.isArray(x.c) && x.c.every(c => typeof c === "string")) && p.home.every(c => typeof c === "string");
-const myClasses = () => new Set([...P.subs.flatMap(x => x.c), ...P.home].map(normCls));
+const gradeOk = (sub, cname) => { const r = CFG.teacher.grades[sub]; if (!r) return true; const g = parseInt(cname); return g >= r[0] && g <= r[1]; };
+const myClasses = () => new Set([...P.subs.flatMap(x => x.c.filter(c => gradeOk(x.n, c))), ...P.home].map(normCls));
 function teacherMatch(cname, l){
   const c = normCls(cname), sub = l.subject.trim();
-  if (P.subs.some(x => x.n === sub && x.c.map(normCls).includes(c))) return true;
+  if (P.subs.some(x => x.n === sub && gradeOk(sub, c) && x.c.map(normCls).includes(c))) return true;
   return P.home.map(normCls).includes(c) && CFG.teacher.home.test(l.subject);
 }
 function renderTeacher(){
@@ -300,7 +309,7 @@ function renderTeacher(){
     return;
   }
   const dates = weekDates(); pickDay(dates);
-  const sum = P.subs.filter(x => x.c.length).map(x => `${esc(x.n)}: <b>${esc(x.c.join(", "))}</b>`).join(" · ") + (P.home.length ? ` · кл. рук.: <b>${esc(P.home.join(", "))}</b>` : "");
+  const sum = P.subs.filter(x => x.c.some(c => gradeOk(x.n, c))).map(x => `${esc(x.n)}: <b>${esc(x.c.filter(c => gradeOk(x.n, c)).join(", "))}</b>`).join(" · ") + (P.home.length ? ` · кл. рук.: <b>${esc(P.home.join(", "))}</b>` : "");
   $("#app").innerHTML = `<p class="note setnote"><span>${sum}</span><button class="icon" id="gear2" aria-label="Настроить">⚙</button></p>` + tabsHtml(dates) + `<div id="day"></div>`;
   $("#gear2").onclick = () => { animateNext = true; editing = true; render(); };
   bindTabs(fillTeacher); fillTeacher();
@@ -313,9 +322,9 @@ function renderSettings(){
   Object.values(data.classes).forEach(days => days.forEach(d => d.lessons.forEach(l => { const t = l.subject.trim(); if (t && !CFG.teacher.skip.test(t)) subs.add(t); })));
   const list = [...subs].sort((a,b) => a.localeCompare(b, "ru")), chosen = new Set(P.subs.map(x => x.n));
   const opt = (attrs, on, text) => `<button class="opt" ${attrs} aria-pressed="${on}">${text}</button>`;
-  const block = x => { const cur = new Set(x.c.map(normCls)); return `<div class="blk"><b>${esc(x.n)}</b><div>` +
-    grades.map(g => { const ks = names.filter(n => parseInt(n) === g).map(normCls); return opt(`data-sub="${esc(x.n)}" data-grade="${g}"`, ks.every(k => cur.has(k)), g + " кл"); }).join("") + `</div><div>` +
-    names.map(n => opt(`data-sub="${esc(x.n)}" data-cls="${esc(n)}"`, cur.has(normCls(n)), esc(n))).join("") + `</div></div>`; };
+  const block = x => { const cur = new Set(x.c.map(normCls)), nm = names.filter(n => gradeOk(x.n, n)); return `<div class="blk"><b>${esc(x.n)}</b><div>` +
+    grades.filter(g => nm.some(n => parseInt(n) === g)).map(g => { const ks = nm.filter(n => parseInt(n) === g).map(normCls); return opt(`data-sub="${esc(x.n)}" data-grade="${g}"`, ks.every(k => cur.has(k)), g + " кл"); }).join("") + `</div><div>` +
+    nm.map(n => opt(`data-sub="${esc(x.n)}" data-cls="${esc(n)}"`, cur.has(normCls(n)), esc(n))).join("") + `</div></div>`; };
   const homeSet = new Set(P.home.map(normCls)), link = location.origin + location.pathname + "#t=" + encP(P);
   $("#app").innerHTML = `<h2>Мои уроки — настройка</h2>
     <p class="hint">Выберите предметы, которые вы ведёте, и для каждого — классы. Всё сохраняется на этом устройстве.</p>
@@ -333,7 +342,7 @@ function renderSettings(){
     const x = P.subs.find(y => y.n === b.dataset.sub); if (!x) return;
     const cur = new Set(x.c.map(normCls));
     if (b.dataset.cls) { const k = normCls(b.dataset.cls); cur.has(k) ? cur.delete(k) : cur.add(k); }
-    else { const ks = names.filter(n => parseInt(n) === +b.dataset.grade).map(normCls), all = ks.every(k => cur.has(k)); ks.forEach(k => all ? cur.delete(k) : cur.add(k)); }
+    else { const ks = names.filter(n => parseInt(n) === +b.dataset.grade && gradeOk(x.n, n)).map(normCls), all = ks.every(k => cur.has(k)); ks.forEach(k => all ? cur.delete(k) : cur.add(k)); }
     x.c = [...known.filter(k => cur.has(k)), ...[...cur].filter(k => !known.includes(k))]; upd();
   });
   document.querySelectorAll("[data-h]").forEach(b => b.onclick = () => { const k = normCls(b.dataset.h), s2 = new Set(P.home.map(normCls)); s2.has(k) ? s2.delete(k) : s2.add(k); P.home = known.filter(z => s2.has(z)); upd(); });
@@ -354,7 +363,7 @@ function fillTeacher(){
     d.lessons.forEach(l => { if (teacherMatch(cname, l)) { const b = slot(d, sl, off, l); rows.push({cname, l, b, num: numLabel(d.weekday, off, l, b)}); } });
   }
   rows.sort((a,b) => (a.b ? mins(a.b[0]) : 9999) - (b.b ? mins(b.b[0]) : 9999) || a.cname.localeCompare(b.cname, "ru"));
-  let html = remote.length ? `<p class="note">🏠 Дистанционно (урока нет): <b>${remote.join(", ")}</b></p>` : "";
+  let html = remote.length ? `<p class="note">🏠 Урока нет (дистанционно / экзамен): <b>${remote.join(", ")}</b></p>` : "";
   if (today) {
     const timed = rows.filter(r => r.b), fmt = x => x < 60 ? x + " мин" : `${x/60|0} ч ${x%60} мин`;
     const cur = timed.filter(r => m >= mins(r.b[0]) && m < mins(r.b[1])), nxt = timed.find(r => mins(r.b[0]) > m);
