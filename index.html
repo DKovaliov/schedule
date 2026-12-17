@@ -32,7 +32,7 @@ header h1{flex:1;margin:0;font-size:14px;font-weight:600;color:var(--mute)}
 .bar{height:5px;border-radius:3px;background:var(--line);margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
 ol{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
 li{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;padding:12px 14px 12px 0;border-top:1px solid var(--line);border-left:6px solid var(--c,transparent)}
-li:first-child{border-top:0}li.now{background:var(--now)}
+li:first-child{border-top:0}li.now{background:var(--now);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 60%,transparent)}
 .n{text-align:center;font-size:22px;font-weight:700;color:var(--mute);font-variant-numeric:tabular-nums}
 li.now .n{color:var(--accent)}
 .t b{display:block;font-size:17px;font-weight:600}.t small{color:var(--mute);font-size:13px}
@@ -61,6 +61,7 @@ li.meal{display:block;padding:8px 14px;font-size:13px;color:var(--mute);backgrou
 #day.anim>.note,#day.anim>.empty{animation:rise .4s cubic-bezier(.2,.8,.2,1) both}
 #day.anim li{animation:rise .45s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i,0)*50ms + 60ms)}
 .me,.grade button{animation:pop .4s cubic-bezier(.3,1.4,.5,1) both;animation-delay:calc(var(--i,0)*30ms)}
+#day.anim li.now .n{animation:beat 2.4s ease-in-out 3}@keyframes beat{0%,100%{transform:scale(1)}50%{transform:scale(1.16)}}
 .spin{animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}}
 </style>
 </head>
@@ -303,6 +304,13 @@ function fillTeacher(){
   }
   rows.sort((a,b) => (a.b ? mins(a.b[0]) : 9999) - (b.b ? mins(b.b[0]) : 9999) || a.cname.localeCompare(b.cname, "ru"));
   let html = remote.length ? `<p class="note">🏠 Дистанционно (урока нет): <b>${remote.join(", ")}</b></p>` : "";
+  if (today) {
+    const timed = rows.filter(r => r.b), fmt = x => x < 60 ? x + " мин" : `${x/60|0} ч ${x%60} мин`;
+    const cur = timed.filter(r => m >= mins(r.b[0]) && m < mins(r.b[1])), nxt = timed.find(r => mins(r.b[0]) > m);
+    if (cur.length) { const s0 = mins(cur[0].b[0]), e0 = mins(cur[0].b[1]); html += `<p class="note live">Идёт ${lessonName(cur[0].num)} · ${esc(cur.map(r => r.cname).join(", "))} · до звонка <b>${fmt(e0-m)}</b><span class="bar"><i style="width:${Math.round((m-s0)/(e0-s0)*100)}%"></i></span></p>`; }
+    else if (nxt) html += `<p class="note live">Дальше: ${esc(timed.filter(r => r.b[0] === nxt.b[0]).map(r => r.cname).join(", "))} через <b>${fmt(mins(nxt.b[0])-m)}</b></p>`;
+    else if (timed.length) html += `<p class="note live">Ваши уроки на сегодня закончились 🎉</p>`;
+  }
   html += rows.length ? `<ol>` + rows.map((r, i) => {
     const now = today && r.b && m >= mins(r.b[0]) && m < mins(r.b[1]);
     return `<li class="${now?"now":""}" style="--i:${i}"><span class="n">${r.num}</span>
