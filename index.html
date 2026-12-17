@@ -49,6 +49,13 @@ body{min-height:100vh;background:radial-gradient(60vmax 60vmax at 10% 0%,color-m
 .tab,.note,ol,.empty,.icon,.grade button{background:color-mix(in srgb,var(--card) 62%,transparent)}
 li.meal{display:block;padding:8px 14px;font-size:13px;color:var(--mute);background:var(--now);border-left-color:transparent}
 @media(min-width:768px){main{max-width:760px;padding:28px 24px 20px}}
+.merow{display:flex;gap:10px;margin:0 0 18px}.merow .me{margin:0;flex:1}.merow .icon{width:60px;height:auto;flex:none;font-size:22px}
+.opt{border:1px solid var(--line);background:color-mix(in srgb,var(--card) 62%,transparent);border-radius:999px;padding:8px 14px;margin:0 6px 8px 0;font-size:15px;transition:background .2s,color .2s,transform .15s}
+.opt:active{transform:scale(.95)}.opt[aria-pressed=true]{background:var(--accent);color:var(--on);border-color:var(--accent)}
+.blk{border:1px solid var(--line);border-radius:14px;padding:12px 12px 4px;margin-bottom:10px;background:color-mix(in srgb,var(--card) 50%,transparent)}.blk>b{display:block;margin-bottom:8px}
+h3{font-size:14px;color:var(--mute);margin:16px 0 8px;font-weight:600}.hint{font-size:13px;color:var(--mute);margin:0 0 10px}
+.lnk{width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:color-mix(in srgb,var(--card) 62%,transparent);color:var(--ink);font:inherit;font-size:13px}
+.setnote{display:flex;gap:10px;align-items:center;justify-content:space-between}.setnote .icon{width:40px;height:40px;flex:none;font-size:18px}
 .tab{position:relative}
 .pin{position:absolute;top:3px;right:5px;font-size:12px;font-style:normal;line-height:1;pointer-events:none}
 .grade button{min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;line-height:1.1}
@@ -89,14 +96,11 @@ const CFG = {
     {from: 7, to: 8,  mon: [2, 6], tue: [2, 5], thu: [3, 6]},
     {from: 9, to: 11, mon: [3, 7], tue: [3, 6], thu: [4, 7]}
   ],
-  // Вкладка «Учитель»: в каких классах какие предметы ведёте.
+  // Вкладка «Мои уроки»: предметы и классы каждый учитель настраивает сам (кнопка ⚙), настройки хранятся на устройстве.
   teacher: {
     title: "Мои уроки",
-    math: /алгеб|геом|матем|вер\s*и\s*стат/i,       // математические предметы
-    mathClasses: ["6А", "6Г", "7Б", "9В", "9Г"],     // классы с математикой
-    extraClasses: ["6А"],                            // где показывать классные/проф. часы (ваш классный класс)
-    extra: /проф\s*час|кл\.?\s*час|классн\w*\s*час|на севере/i,  // классный час, проф. час, «На севере жить» — только в extraClasses, если есть в расписании
-    physics: /физик/i, physicsClasses: ["7А"]        // физика только здесь
+    home: /проф\s*час|кл\.?\s*час|классн\w*\s*час|на севере/i,   // что показывать в классе, где вы классный руководитель
+    skip: /^(дистанц|внеур|проф|кл\.?\s*час|классн)/i              // эти названия не предлагаем в списке предметов
   }
 };
 // Звонки (время полярной ночи, по документу школы)
@@ -120,7 +124,7 @@ function toDate(s){ const [d,m] = s.split(".").map(Number); if (!d || !m) return
 const isToday = s => { const d = toDate(s); return d && +d === +today0(); };
 const nowMin = () => { const n = new Date(); return n.getHours()*60 + n.getMinutes(); };
 
-let animateNext = true;
+let animateNext = true, editing = false;
 let data = null, mode = store.get("mode") || "", picking = false, day = null;
 
 async function load(force){
@@ -219,6 +223,7 @@ function fixData(dt){
 
 function render(){
   const chip = $("#chip");
+  if (editing) { chip.textContent = "⚙"; return renderSettings(); }
   if (picking) { chip.textContent = mode === "teacher" ? "👩‍🏫" : (mode || "?"); return renderPick(); }
   if (mode === "teacher") { chip.textContent = "👩‍🏫"; return renderTeacher(); }
   chip.textContent = mode; renderClass();
@@ -229,10 +234,11 @@ function renderPick(){
   const names = Object.keys(data.classes).sort((a,b) => normCls(a).localeCompare(normCls(b), "ru", {numeric:true}));
   const grades = {}; names.forEach(n => (grades[parseInt(n)] ||= []).push(n));
   const lbl = n => { const [b, p] = n.split(" "); return esc(b) + (p ? `<small>${esc(p)}</small>` : ""); };
-  $("#app").innerHTML = `<button class="me" id="me">👩‍🏫 ${esc(CFG.teacher.title)}</button><h2>Выбери класс</h2>` +
+  $("#app").innerHTML = `<div class="merow"><button class="me" id="me">👩‍🏫 ${esc(CFG.teacher.title)}</button><button class="icon" id="gear" aria-label="Настроить мои уроки">⚙</button></div><h2>Выбери класс</h2>` +
     Object.keys(grades).map(g => `<div class="grade">` + grades[g].map((n, i) => `<button style="--i:${i}" data-c="${esc(n)}" aria-pressed="${n === mode}">${lbl(n)}</button>`).join("") + `</div>`).join("");
   const go = k => { animateNext = true; mode = k; store.set("mode", k); picking = false; render(); };
   $("#me").onclick = () => go("teacher");
+  $("#gear").onclick = () => { animateNext = true; editing = true; picking = false; render(); };
   document.querySelectorAll(".grade button").forEach(b => b.onclick = () => go(b.dataset.c));
 }
 
@@ -276,28 +282,73 @@ function fillClass(){
 }
 
 // ---------- вкладка «Учитель» ----------
+let P = (() => { try { const p = JSON.parse(store.get("prof")); if (p && Array.isArray(p.subs) && Array.isArray(p.home)) return p; } catch(e) {} return {subs: [], home: []}; })();
+const saveP = () => store.set("prof", JSON.stringify(P));
+const encP = o => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const decP = t => JSON.parse(decodeURIComponent(escape(atob(t.replace(/-/g, "+").replace(/_/g, "/")))));
+const validP = p => p && Array.isArray(p.subs) && Array.isArray(p.home) && p.subs.length < 40 && p.subs.every(x => x && typeof x.n === "string" && Array.isArray(x.c) && x.c.every(c => typeof c === "string")) && p.home.every(c => typeof c === "string");
+const myClasses = () => new Set([...P.subs.flatMap(x => x.c), ...P.home].map(normCls));
 function teacherMatch(cname, l){
-  const c = normCls(cname), T = CFG.teacher;
-  if (T.mathClasses.includes(c) && T.math.test(l.subject)) return true;
-  if (T.extraClasses.includes(c) && T.extra.test(l.subject)) return true;
-  if (T.physicsClasses.includes(c) && T.physics.test(l.subject)) return true;
-  return false;
+  const c = normCls(cname), sub = l.subject.trim();
+  if (P.subs.some(x => x.n === sub && x.c.map(normCls).includes(c))) return true;
+  return P.home.map(normCls).includes(c) && CFG.teacher.home.test(l.subject);
 }
 function renderTeacher(){
+  if (!myClasses().size) {
+    $("#app").innerHTML = `<div class="empty">Здесь будут только ваши уроки.<br>Выберите предметы и классы, которые вы ведёте.<br><br><button class="me" id="setup" style="max-width:320px;margin:0 auto">⚙ Настроить мои уроки</button></div>`;
+    $("#setup").onclick = () => { animateNext = true; editing = true; render(); };
+    return;
+  }
   const dates = weekDates(); pickDay(dates);
-  const T = CFG.teacher;
-  $("#app").innerHTML = `<p class="note">Математика: <b>${T.mathClasses.join(", ")}</b> · физика: <b>${T.physicsClasses.join(", ")}</b></p>` + tabsHtml(dates) + `<div id="day"></div>`;
+  const sum = P.subs.filter(x => x.c.length).map(x => `${esc(x.n)}: <b>${esc(x.c.join(", "))}</b>`).join(" · ") + (P.home.length ? ` · кл. рук.: <b>${esc(P.home.join(", "))}</b>` : "");
+  $("#app").innerHTML = `<p class="note setnote"><span>${sum}</span><button class="icon" id="gear2" aria-label="Настроить">⚙</button></p>` + tabsHtml(dates) + `<div id="day"></div>`;
+  $("#gear2").onclick = () => { animateNext = true; editing = true; render(); };
   bindTabs(fillTeacher); fillTeacher();
+}
+// ---------- настройка «Мои уроки» ----------
+function renderSettings(){
+  const names = Object.keys(data.classes).sort((a,b) => normCls(a).localeCompare(normCls(b), "ru", {numeric:true}));
+  const known = names.map(normCls), grades = [...new Set(names.map(n => parseInt(n)))];
+  const subs = new Set(P.subs.map(x => x.n));
+  Object.values(data.classes).forEach(days => days.forEach(d => d.lessons.forEach(l => { const t = l.subject.trim(); if (t && !CFG.teacher.skip.test(t)) subs.add(t); })));
+  const list = [...subs].sort((a,b) => a.localeCompare(b, "ru")), chosen = new Set(P.subs.map(x => x.n));
+  const opt = (attrs, on, text) => `<button class="opt" ${attrs} aria-pressed="${on}">${text}</button>`;
+  const block = x => { const cur = new Set(x.c.map(normCls)); return `<div class="blk"><b>${esc(x.n)}</b><div>` +
+    grades.map(g => { const ks = names.filter(n => parseInt(n) === g).map(normCls); return opt(`data-sub="${esc(x.n)}" data-grade="${g}"`, ks.every(k => cur.has(k)), g + " кл"); }).join("") + `</div><div>` +
+    names.map(n => opt(`data-sub="${esc(x.n)}" data-cls="${esc(n)}"`, cur.has(normCls(n)), esc(n))).join("") + `</div></div>`; };
+  const homeSet = new Set(P.home.map(normCls)), link = location.origin + location.pathname + "#t=" + encP(P);
+  $("#app").innerHTML = `<h2>Мои уроки — настройка</h2>
+    <p class="hint">Выберите предметы, которые вы ведёте, и для каждого — классы. Всё сохраняется на этом устройстве.</p>
+    <h3>Предметы</h3><div>${list.map(t => opt(`data-s="${esc(t)}"`, chosen.has(t), esc(t))).join("")}</div>
+    ${P.subs.map(block).join("")}
+    <h3>Я классный руководитель</h3><div>${names.map(n => opt(`data-h="${esc(n)}"`, homeSet.has(normCls(n)), esc(n))).join("")}</div>
+    <p class="hint">В этом классе будут показаны классный час, проф. час и «На севере жить».</p>
+    <h3>Перенести или поделиться</h3>
+    <input class="lnk" id="lnk" readonly value="${esc(link)}"><div style="height:8px"></div>${opt('id="cp"', false, "Копировать ссылку")}
+    <p class="hint">Откройте ссылку на другом телефоне или отправьте коллеге: настройки применятся после подтверждения.</p>
+    <button class="me" id="done" style="margin-top:6px">Готово</button>`;
+  const upd = () => { saveP(); render(); };
+  document.querySelectorAll("[data-s]").forEach(b => b.onclick = () => { const n = b.dataset.s, i = P.subs.findIndex(x => x.n === n); if (i >= 0) P.subs.splice(i, 1); else P.subs.push({n, c: []}); upd(); });
+  document.querySelectorAll("[data-sub]").forEach(b => b.onclick = () => {
+    const x = P.subs.find(y => y.n === b.dataset.sub); if (!x) return;
+    const cur = new Set(x.c.map(normCls));
+    if (b.dataset.cls) { const k = normCls(b.dataset.cls); cur.has(k) ? cur.delete(k) : cur.add(k); }
+    else { const ks = names.filter(n => parseInt(n) === +b.dataset.grade).map(normCls), all = ks.every(k => cur.has(k)); ks.forEach(k => all ? cur.delete(k) : cur.add(k)); }
+    x.c = [...known.filter(k => cur.has(k)), ...[...cur].filter(k => !known.includes(k))]; upd();
+  });
+  document.querySelectorAll("[data-h]").forEach(b => b.onclick = () => { const k = normCls(b.dataset.h), s2 = new Set(P.home.map(normCls)); s2.has(k) ? s2.delete(k) : s2.add(k); P.home = known.filter(z => s2.has(z)); upd(); });
+  $("#cp").onclick = async () => { try { await navigator.clipboard.writeText($("#lnk").value); $("#cp").textContent = "Скопировано ✓"; } catch(e) { $("#lnk").select(); $("#cp").textContent = "Скопируйте выделенное"; } };
+  $("#done").onclick = () => { animateNext = true; editing = false; picking = false; mode = "teacher"; store.set("mode", "teacher"); render(); };
 }
 function fillTeacher(){
   const box = $("#day");
   box.className = animateNext ? "anim" : ""; animateNext = false;
   if (day.startsWith("00.")) { box.innerHTML = `<div class="empty">Расписание на этот день ещё не составлено.</div>`; return; }
-  const rows = [], remote = [], T = CFG.teacher, m = nowMin(), today = isToday(day);
+  const rows = [], remote = [], mine = myClasses(), m = nowMin(), today = isToday(day);
   for (const [cname, days] of Object.entries(data.classes)) {
     const d = days.find(x => x.date === day); if (!d) continue;
     const sl = BELLS[d.weekday] || [], off = offsetFor(d, sl), c = normCls(cname);
-    if (T.mathClasses.includes(c) || T.physicsClasses.includes(c)) {
+    if (mine.has(c)) {
       if (d.remote || (d.lessons.length && d.lessons.every(isRemote))) { remote.push(cname); continue; }
     }
     d.lessons.forEach(l => { if (teacherMatch(cname, l)) { const b = slot(d, sl, off, l); rows.push({cname, l, b, num: numLabel(d.weekday, off, l, b)}); } });
@@ -320,10 +371,15 @@ function fillTeacher(){
   box.innerHTML = html;
 }
 
-$("#chip").onclick = () => { animateNext = true; picking = !picking; if (!data) return; render(); };
+$("#chip").onclick = () => { animateNext = true; if (!data) return; if (editing) { editing = false; picking = true; } else picking = !picking; render(); };
 $("#ref").onclick = async () => { const b = $("#ref"); animateNext = true; b.disabled = true; b.classList.add("spin"); await load(true); b.classList.remove("spin"); b.disabled = false; };
 document.addEventListener("visibilitychange", () => { if (!document.hidden && data) load(); });
-setInterval(() => { if (data && !picking && !document.hidden && $("#day")) (mode === "teacher" ? fillTeacher : fillClass)(); }, 30000);
+setInterval(() => { if (data && !picking && !editing && !document.hidden && $("#day")) (mode === "teacher" ? fillTeacher : fillClass)(); }, 30000);
+(function importLink(){
+  const m = location.hash.match(/^#t=([\w-]+)$/); if (!m) return;
+  try { const p = decP(m[1]); if (validP(p) && confirm("Применить настройки «Мои уроки» из ссылки? Ваши текущие настройки будут заменены.")) { P = p; saveP(); mode = "teacher"; store.set("mode", "teacher"); } } catch(e) {}
+  history.replaceState(null, "", location.pathname + location.search);
+})();
 load();
 </script>
 </body>
