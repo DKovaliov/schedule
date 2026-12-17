@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-17T18:40:00Z",
-  "source_hash": "10a17f1f1348fbd7",
+  "generated_at": "2026-12-17T20:05:53Z",
+  "source_hash": "b8a5d443c0e83a11",
   "classes": {
     "10А": [
       {
@@ -328,16 +328,24 @@
       {
         "date": "18.12",
         "weekday": "Пятница",
-        "start": "09:55",
-        "start_raw": "К 09.55",
+        "start": "09:00",
+        "start_raw": "К 09.00",
         "lessons": [
+          {
+            "subject": "Химия",
+            "room": "308",
+            "note": null,
+            "color": null,
+            "raw": "Химия 308",
+            "i": 1
+          },
           {
             "subject": "Геометрия",
             "room": "101",
             "note": null,
             "color": null,
             "raw": "Геометрия 101",
-            "i": 1
+            "i": 2
           },
           {
             "subject": "Вер и стат",
@@ -345,15 +353,15 @@
             "note": null,
             "color": null,
             "raw": "Вер и стат 101",
-            "i": 2
+            "i": 3
           },
           {
-            "subject": "Химия",
+            "subject": "Литер",
             "room": "303",
             "note": "Жаравинв Я.Н.",
             "color": "#FF0000",
-            "raw": "Химия 303 Жаравинв Я.Н.",
-            "i": 3
+            "raw": "Литер 303 Жаравинв Я.Н.",
+            "i": 4
           },
           {
             "subject": "Инд проект",
@@ -361,14 +369,6 @@
             "note": null,
             "color": null,
             "raw": "Инд проект204",
-            "i": 4
-          },
-          {
-            "subject": "Физика",
-            "room": "208",
-            "note": null,
-            "color": null,
-            "raw": "Физика 208",
             "i": 5
           },
           {
@@ -380,12 +380,20 @@
             "i": 6
           },
           {
+            "subject": "Физика",
+            "room": "208",
+            "note": null,
+            "color": null,
+            "raw": "Физика 208",
+            "i": 7
+          },
+          {
             "subject": "Внеур деят «На севере жить»",
             "room": null,
             "note": null,
             "color": null,
             "raw": "Внеур деят «На севере жить»",
-            "i": 7
+            "i": 8
           }
         ]
       }
@@ -660,16 +668,24 @@
       {
         "date": "18.12",
         "weekday": "Пятница",
-        "start": "09:55",
-        "start_raw": "К 09.55",
+        "start": "09:00",
+        "start_raw": "К 09.00",
         "lessons": [
           {
             "subject": "Обществ",
-            "room": "114",
+            "room": "303",
             "note": null,
             "color": null,
-            "raw": "Обществ 114",
+            "raw": "Обществ 303",
             "i": 1
+          },
+          {
+            "subject": "Химия",
+            "room": "308",
+            "note": null,
+            "color": null,
+            "raw": "Химия 308",
+            "i": 2
           },
           {
             "subject": "Геометрия",
@@ -677,7 +693,7 @@
             "note": null,
             "color": null,
             "raw": "Геометрия206",
-            "i": 2
+            "i": 3
           },
           {
             "subject": "Литер",
@@ -685,7 +701,7 @@
             "note": null,
             "color": null,
             "raw": "Литер 108",
-            "i": 3
+            "i": 4
           },
           {
             "subject": "История",
@@ -693,7 +709,7 @@
             "note": null,
             "color": null,
             "raw": "История 209с/к",
-            "i": 4
+            "i": 5
           },
           {
             "subject": "Англ яз",
@@ -701,7 +717,7 @@
             "note": null,
             "color": null,
             "raw": "Англ яз 311",
-            "i": 5
+            "i": 6
           },
           {
             "subject": "Литер",
@@ -709,7 +725,7 @@
             "note": null,
             "color": null,
             "raw": "Литер 108",
-            "i": 6
+            "i": 7
           },
           {
             "subject": "Внеур деят «На севере жить»",
@@ -717,7 +733,7 @@
             "note": null,
             "color": null,
             "raw": "Внеур деят «На севере жить»",
-            "i": 7
+            "i": 8
           }
         ]
       }
@@ -858,12 +874,20 @@
             "i": 5
           },
           {
+            "subject": "Химия",
+            "room": "308",
+            "note": null,
+            "color": null,
+            "raw": "Химия 308",
+            "i": 6
+          },
+          {
             "subject": "Литер",
             "room": "305",
             "note": null,
             "color": null,
             "raw": "Литер 305",
-            "i": 6
+            "i": 7
           },
           {
             "subject": "Внеур деят «На севере жить»",
@@ -871,7 +895,7 @@
             "note": null,
             "color": null,
             "raw": "Внеур деят «На севере жить»",
-            "i": 7
+            "i": 8
           }
         ]
       }
@@ -996,11 +1020,11 @@
             "i": 3
           },
           {
-            "subject": "Вер и стат",
-            "room": "206",
+            "subject": "Химия",
+            "room": "308",
             "note": null,
             "color": null,
-            "raw": "Вер и стат206",
+            "raw": "Химия 308",
             "i": 4
           },
           {
@@ -1012,12 +1036,20 @@
             "i": 5
           },
           {
+            "subject": "Вер и стат",
+            "room": "206",
+            "note": null,
+            "color": null,
+            "raw": "Вер и стат206",
+            "i": 6
+          },
+          {
             "subject": "Литер",
             "room": "305",
             "note": null,
             "color": null,
             "raw": "Литер 305",
-            "i": 6
+            "i": 7
           },
           {
             "subject": "Внеур деят «На севере жить»",
@@ -1025,7 +1057,7 @@
             "note": null,
             "color": null,
             "raw": "Внеур деят «На севере жить»",
-            "i": 7
+            "i": 8
           }
         ]
       }
@@ -4166,11 +4198,11 @@
         "start_raw": "К 09.00",
         "lessons": [
           {
-            "subject": "История",
-            "room": "114",
+            "subject": "Вер и стат",
+            "room": "206",
             "note": null,
             "color": null,
-            "raw": "История 114",
+            "raw": "Вер и стат 206",
             "i": 1
           },
           {
@@ -4198,19 +4230,19 @@
             "i": 4
           },
           {
+            "subject": "История",
+            "room": "314",
+            "note": null,
+            "color": null,
+            "raw": "История 314",
+            "i": 5
+          },
+          {
             "subject": "Литер",
             "room": "305",
             "note": null,
             "color": null,
             "raw": "Литер 305",
-            "i": 5
-          },
-          {
-            "subject": "Вер и стат",
-            "room": "206",
-            "note": null,
-            "color": null,
-            "raw": "Вер и стат 206",
             "i": 6
           },
           {
@@ -4352,11 +4384,11 @@
         "start_raw": "К 09.00",
         "lessons": [
           {
-            "subject": "Вер и стат",
-            "room": "206",
+            "subject": "Труд",
+            "room": "204",
             "note": null,
             "color": null,
-            "raw": "Вер и стат 206",
+            "raw": "Труд 204",
             "i": 1
           },
           {
@@ -4376,11 +4408,11 @@
             "i": 3
           },
           {
-            "subject": "Труд",
-            "room": "204",
+            "subject": "Вер и стат",
+            "room": "206",
             "note": null,
             "color": null,
-            "raw": "Труд 204",
+            "raw": "Вер и стат 206",
             "i": 4
           },
           {
@@ -4781,10 +4813,10 @@
           },
           {
             "subject": "История",
-            "room": "209",
+            "room": "211",
             "note": null,
             "color": "#FF0000",
-            "raw": "История209",
+            "raw": "История211",
             "i": 6
           },
           {
