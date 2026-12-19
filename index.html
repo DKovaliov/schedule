@@ -279,7 +279,7 @@ function fillClass(){
       <div class="r">${l.room?`<strong>${esc(l.room)}</strong>`:""}${b?`<time>${b[0]}–${b[1]}</time>`:""}</div></li>`;
     const bell = off + l.i;
     const mk = ml.find(x => x[0] === bell);
-    if (mk && b && !isRemote(l) && !d.remote && k < d.lessons.length - 1) { const nx = sl[bell]; if (nx) meals.push({s: mins(b[1]), e: mins(nx[0]), n: mk[1], ic: mk[2]}); row += `<li class="meal" style="--i:${k}">${mk[2]} ${mk[1]} · ${nx ? b[1] + "–" + nx[0] : "после " + b[1]}</li>`; }
+    if (mk && b && !isRemote(l) && !d.remote) { const nx = sl[bell]; if (nx) meals.push({s: mins(b[1]), e: mins(nx[0]), n: mk[1], ic: mk[2]}); row += `<li class="meal" style="--i:${k}">${mk[2]} ${mk[1]} · ${nx ? b[1] + "–" + nx[0] : "после " + b[1]}</li>`; }
     return row;
   }).join("");
   if (today && times.length) {
