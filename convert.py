@@ -86,6 +86,17 @@ def fix_dates(days):
             days[k][0] = shift(days[k+1][0], -n)
         if days[k][0] != date:
             print(f"  исправил дату {date} -> {days[k][0]} ({wd})")
+    # Опечатка в неделе: день недели тот же, а дата на 7/14 дней в сторону (Пт «11.12» перед Сб «19.12» -> Пт 18.12)
+    for k in range(len(days) - 2, -1, -1):
+        date, wd, _ = days[k]
+        nd, nwd, _ = days[k + 1]
+        if wd not in idx or nwd not in idx or school_day(date) is None or school_day(nd) is None:
+            continue
+        n = (idx[nwd] - idx[wd]) % 7 or 7
+        want = shift(nd, -n)
+        if want != date and (school_day(nd) - school_day(date) - n) % 7 == 0:
+            print(f"  исправил дату {date} -> {want} ({wd}): не сходится с соседним днём")
+            days[k][0] = want
     return [tuple(d) for d in days]
 
 
