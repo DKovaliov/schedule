@@ -86,17 +86,29 @@ def fix_dates(days):
             days[k][0] = shift(days[k+1][0], -n)
         if days[k][0] != date:
             print(f"  исправил дату {date} -> {days[k][0]} ({wd})")
-    # Опечатка в неделе: день недели тот же, а дата на 7/14 дней в сторону (Пт «11.12» перед Сб «19.12» -> Пт 18.12)
-    for k in range(len(days) - 2, -1, -1):
-        date, wd, _ = days[k]
-        nd, nwd, _ = days[k + 1]
-        if wd not in idx or nwd not in idx or school_day(date) is None or school_day(nd) is None:
-            continue
-        n = (idx[nwd] - idx[wd]) % 7 or 7
-        want = shift(nd, -n)
-        if want != date and (school_day(nd) - school_day(date) - n) % 7 == 0:
-            print(f"  исправил дату {date} -> {want} ({wd}): не сходится с соседним днём")
-            days[k][0] = want
+    # Опечатки в датах, которые не «битые» (Пт «11.12» вместо 18.12, Пн «21.09» вместо 21.12):
+    # берём самую длинную цепочку дней, согласованных друг с другом, и подгоняем выбивающиеся дни под неё.
+    n = len(days)
+    okd = [days[k][1] in idx and school_day(days[k][0]) is not None for k in range(n)]
+    gap = lambda k: (idx[days[k + 1][1]] - idx[days[k][1]]) % 7 or 7
+    link = [k + 1 < n and okd[k] and okd[k + 1] and school_day(days[k + 1][0]) - school_day(days[k][0]) == gap(k) for k in range(n)]
+    runs, st = [], 0
+    for k in range(n):
+        if k == n - 1 or not link[k]:
+            runs.append((st, k)); st = k + 1
+    today = school_day(dt.date.today().strftime("%d.%m"))
+    if n > 1 and len(runs) > 1 and today is not None:
+        best = max((r for r in runs if okd[r[0]]), key=lambda r: (r[1] - r[0], -abs(school_day(days[r[0]][0]) - today)), default=None)
+        plausible = lambda old, want: (school_day(old) - school_day(want)) % 7 == 0 or old.split(".")[0] == want.split(".")[0]
+        if best:
+            todo = [(k, k + 1, -gap(k)) for k in range(best[0] - 1, -1, -1)] + [(k, k - 1, gap(k - 1)) for k in range(best[1] + 1, n)]
+            for k, ref, delta in todo:
+                if not (okd[k] and okd[ref]):
+                    continue
+                old, want = days[k][0], shift(days[ref][0], delta)
+                if want != old and plausible(old, want):
+                    print(f"  исправил дату {old} -> {want} ({days[k][1]}): не сходится с соседними днями")
+                    days[k][0] = want
     return [tuple(d) for d in days]
 
 
