@@ -274,7 +274,73 @@ def parse(docx_path):
 PROF_RE = re.compile(r"^[А-ЯЁA-Z]{1,3}-[А-ЯЁA-Z]{1,3}$")
 
 
+def parse_table_simple(table):
+    rows = table.rows
+    if not rows:
+        raise ValueError("пустая таблица")
+
+    header = [clean(c.text) for c in uniq_cells(rows[0])]
+    # header[0] = пустая (день + номера), дальше классы и «Дата»
+    classes = {}
+    date_col = None
+    for i, h in enumerate(header[1:], start=2):  # индекс в строке данных
+        if h.lower() == "дата":
+            date_col = i
+        elif h:
+            classes[i] = re.sub(r"[\s«»\"]", "", h)  # '7 «В»' -> '7В'
+    if date_col is None:
+        raise ValueError("нет колонки «Дата»")
+
+    # группируем строки по дате
+    days = []  # [(date, weekday, [rows])]
+    for row in rows[1:]:
+        cells = uniq_cells(row)
+        if len(cells) <= date_col:
+            continue
+        date = clean(cells[date_col].text)
+        if not re.match(r"^\d{1,2}\.\d{2}$", date):
+            continue
+        if not days or days[-1][0] != date:
+            days.append((date, weekday_name(cells[0].text), []))
+        days[-1][2].append(cells)
+
+    days = fix_dates(days)
+    out = {c: [] for c in classes.values()}
+    for date, wd, group in days:
+        for col, cname in classes.items():
+            start, start_raw, lessons = None, None, []
+            for cells in group:
+                cell = cells[col]
+                text = clean(cell.text)
+                if not text:
+                    continue
+                is_start, t = parse_start(text)
+                if is_start:
+                    start, start_raw = t, text
+                    continue
+                lessons.append(parse_lesson(text, cell_color(cell)))
+            for i, l in enumerate(lessons, start=1):
+                l["i"] = i  # порядковый номер среди уроков этого дня (не обязательно номер урока!)
+            out[cname].append({
+                "date": date, "weekday": wd,
+                "start": start, "start_raw": start_raw,
+                "lessons": lessons,
+            })
+    return out
+
+
+def has_profile_row(table):
+    """Вторая строка шапки с профилями (С-Г, И-Т, Х-Б) — как в файле «10-11»."""
+    rows = table.rows
+    return len(rows) > 1 and sum(bool(PROF_RE.match(clean(c.text))) for c in rows[1].cells) >= 2
+
+
 def parse_table(table):
+    # Таблицы с профилями читаем по сетке столбцов, все остальные — прежним проверенным способом
+    return parse_table_profiles(table) if has_profile_row(table) else parse_table_simple(table)
+
+
+def parse_table_profiles(table):
     rows = table.rows
     if not rows:
         raise ValueError("пустая таблица")
