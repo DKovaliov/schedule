@@ -105,7 +105,21 @@ h3{font-size:14px;color:var(--mute);margin:16px 0 8px;font-weight:600}.hint{font
 #w-cv{display:block;width:290px;height:290px}
 .w-res{min-height:24px;font-size:15px;font-weight:600;margin-bottom:12px}
 .w-res.good{color:#2a9d8f}.w-res.bad{color:#d62828}
-.g-pill.late{border-color:var(--bad);color:var(--bad)}
+/* игра на телефоне: всё помещается на одном экране без прокрутки */
+@media(max-width:639px){
+  .g-top{flex-wrap:nowrap;margin-bottom:6px}
+  .g-top h2{font-size:16px;white-space:nowrap}
+  .g-top>div{display:flex;flex:none}
+  .g-top .opt{padding:6px 10px;font-size:13px;margin:0 0 0 4px}
+  .g-hud{flex-wrap:nowrap;gap:6px;margin-bottom:6px;font-size:13px}
+  .g-pill{padding:5px 10px;white-space:nowrap}.g-pill b{font-size:14px}
+  .g-layout{gap:8px}
+  #g-cv{height:clamp(220px,calc(100vh - 312px),480px);height:clamp(220px,calc(100dvh - 312px),480px)}
+  .g-mods{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .g-orb{width:100%;max-width:80px;height:auto;aspect-ratio:1/1;justify-self:center;padding:4px;gap:1px}
+  .g-orb .e{font-size:18px}.g-orb .l{font-size:10px}.g-orb .c{font-size:9px}
+  .w-stage,#w-cv{max-width:100%}
+}
 </style>
 </head>
 <body>
@@ -536,7 +550,7 @@ function makeGame(){
     finishAlpha: 0, lastTick: Date.now(), acc: 0, dirty: true, recovering: 0,
     lastEvent: "Тапай по куче!",
     isLive: live > 0,
-    tiles: [], bursts: [], waves: [], floats: [], w: 560, h: 380
+    tiles: [], vis: 0, bursts: [], waves: [], floats: [], w: 560, h: 380
   };
 }
 
@@ -556,12 +570,23 @@ function buildPile(s, w, h){
         const radius = 15 + (layer === 1 ? 2 : 0);
         const rot = jx * 0.8;
         const e = SCHOOL[(r * 3 + c * 7 + layer * 5) % SCHOOL.length];
-        s.tiles.push({x, y, r: radius, rot, e, layer, alpha: 1});
+        s.tiles.push({x, y, r: radius, rot, e, layer, alpha: 1, gone: false});
       }
     }
   }
 }
 
+// сколько плиток должно быть на экране: ровно пропорционально остатку (пока остаток > 0 — хотя бы одна)
+function tilesFor(s){ return s.left <= 0 ? 0 : Math.max(1, Math.ceil(s.tiles.length * s.left / Math.max(1, s.total))); }
+// подгоняем кучу под остаток (после смены размера окна)
+function settlePile(s){
+  s.tiles.forEach(t => { t.gone = false; });
+  s.vis = s.tiles.length;
+  const target = tilesFor(s), idx = s.tiles.map((_, i) => i);
+  for (let i = idx.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [idx[i], idx[j]] = [idx[j], idx[i]]; }
+  for (let k = 0; k < s.vis - target; k++) s.tiles[idx[k]].gone = true;
+  s.vis = target;
+}
 function ratePerSec(s){ return s.total / Math.max(1, s.durationSec); }
 function clickPower(s){
   const lvMult = Math.pow(1.20, s.clickLv - 1);
@@ -605,22 +630,16 @@ function removeAmount(amount, x, y, fromClick = false, radius = 0, grantTokens =
   if (grantTokens) s.tokens += actual;
 
   if (s.tiles.length) {
-    const px = x ?? Math.random() * s.w;
-    const py = y ?? Math.random() * s.h;
-    const candidates = s.tiles
-      .map(t => ({t, d: Math.hypot(t.x - px, t.y - py)}))
-      .filter(item => radius > 0 ? item.d <= radius : true)
-      .sort((a, b) => (b.t.layer - a.t.layer) || (a.d - b.d));
-
-    const popCount = Math.min(candidates.length, radius > 0 ? 52 : (fromClick ? clickPopCount(s) : 1));
-    for (let i = 0; i < popCount; i++) {
-      const target = candidates[i].t;
-      spawnBurst(s, target);
-      if (s.left > 0) {
-        target.e = SCHOOL[(Math.random() * SCHOOL.length) | 0];
-        target.rot = (Math.random() - 0.5) * 0.85;
-        target.alpha = 0.25;
-      }
+    const px = x ?? Math.random() * s.w, py = y ?? Math.random() * s.h;
+    const need = Math.max(0, s.vis - tilesFor(s));            // столько плиток должно исчезнуть насовсем
+    const deco = fromClick ? clickPopCount(s) : (radius > 0 ? 52 : 1);   // и столько просто «подпрыгнут»
+    const alive = s.tiles.filter(t => !t.gone).map(t => ({t, d: Math.hypot(t.x - px, t.y - py) - (t.layer ? 10 : 0)})).sort((a, b) => a.d - b.d);
+    const n = Math.min(alive.length, Math.max(need, deco));
+    let shown = 0;
+    for (let i = 0; i < n; i++) {
+      const t = alive[i].t;
+      if (i < need) { t.gone = true; s.vis--; if (shown++ < 80) spawnBurst(s, t); }
+      else { spawnBurst(s, t); t.e = SCHOOL[(Math.random() * SCHOOL.length) | 0]; t.rot = (Math.random() - 0.5) * 0.85; t.alpha = 0.25; }
     }
   }
   if (x != null && y != null) {
@@ -634,9 +653,12 @@ function removeAmount(amount, x, y, fromClick = false, radius = 0, grantTokens =
 function addPile(amount){
   const s = gState;
   if (!s) return;
-  const add = Math.min(s.total, amount);
+  const add = Math.min(s.total - s.left, amount);
   s.left += add;
   s.dirty = true;
+  const back = Math.max(0, tilesFor(s) - s.vis);               // вернуть на экран столько плиток
+  const gone = s.tiles.filter(t => t.gone).sort(() => Math.random() - 0.5);
+  for (let i = 0; i < Math.min(back, gone.length); i++) { gone[i].gone = false; gone[i].alpha = 0.25; s.vis++; }
   s.floats.push({x: s.w * 0.5, y: s.h * 0.5, text: `+${add.toLocaleString("ru-RU")}`, a: 1, dy: 0});
   syncHud();
 }
@@ -774,19 +796,11 @@ function openFortuneWheel(){
   requestAnimationFrame(animWheel);
 }
 
-function fmtClock(sec){
-  const m = Math.floor(sec / 60), s = sec % 60;
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
-
 function syncHud(){
   const s = gState;
   if (!s || !$("#g-left")) return;
   $("#g-left").textContent = s.left.toLocaleString("ru-RU");
   $("#g-tok").textContent = s.tokens.toLocaleString("ru-RU");
-  $("#g-time").textContent = fmtClock(s.remSec);
-  $("#g-timepill").classList.toggle("late", s.remSec <= 0 && s.left > 0);   // время вышло, а в кладовке ещё что-то осталось
-  $("#g-ev").textContent = s.lastEvent + (s.turboSec > 0 ? ` · ⚡x3 (${s.turboSec}с)` : "");
   const pct = Math.max(0, Math.min(100, Math.round((1 - s.left / Math.max(1, s.total)) * 100)));
   $("#g-bar").style.width = `${pct}%`;
   syncOrbs();
@@ -803,7 +817,7 @@ function syncOrbs(){
   if (!s || !oc) return;
   const cCost = clickCost(s), aCost = autoCost(s);
   setOrb(oc, "g-orb" + (s.turboSec > 0 ? " active" : ""),
-    `<span class="e">✏️</span><span class="l">Сила ${s.clickLv}/${MAX_LV}</span><span class="c">${s.clickLv >= MAX_LV ? "MAX" : `${cCost.toLocaleString("ru-RU")} ⚡`}</span>`,
+    `<span class="e">✏️</span><span class="l">Сила ${s.clickLv}/${MAX_LV}</span><span class="c">${s.turboSec > 0 ? `x3 · ${s.turboSec}с` : (s.clickLv >= MAX_LV ? "MAX" : `${cCost.toLocaleString("ru-RU")} ⚡`)}</span>`,
     s.clickLv >= MAX_LV || s.tokens < cCost);
   setOrb(oa, "g-orb",
     `<span class="e">🤖</span><span class="l">Авто ${s.autoLv}/${MAX_LV}</span><span class="c">${s.autoLv >= MAX_LV ? "MAX" : `${aCost.toLocaleString("ru-RU")} ⚡`}</span>`,
@@ -833,10 +847,8 @@ function renderGame(){
       </div>
     </div>
     <div class="g-hud">
-      <div class="g-pill" id="g-timepill">⏱ <b id="g-time">${fmtClock(s.remSec)}</b></div>
       <div class="g-pill">Осталось: <b id="g-left">${s.left.toLocaleString("ru-RU")}</b></div>
       <div class="g-pill">⚡ <b id="g-tok">${s.tokens.toLocaleString("ru-RU")}</b></div>
-      <div class="g-pill" id="g-ev">${esc(s.lastEvent)}</div>
     </div>
     <div class="bar" style="margin-bottom:12px"><i id="g-bar" style="width:0%"></i></div>
     <div class="g-layout">
@@ -863,9 +875,11 @@ function renderGame(){
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     s.w = w; s.h = h;
     buildPile(s, w, h);
+    settlePile(s);
     s.dirty = true;
   };
   resize();
+  if (!s.tiles.length) { buildPile(s, s.w, s.h); settlePile(s); }
   gResize = resize;
   window.addEventListener("resize", gResize);
 
@@ -929,13 +943,12 @@ function renderGame(){
   // рисуем кадр; true — игра закончена
   const draw = () => {
     ctx.clearRect(0, 0, s.w, s.h);
-    const ratio = Math.max(0, s.left / Math.max(1, s.total));
-    const drawCount = s.left <= 0 ? 0 : Math.max(1, Math.ceil(s.tiles.length * Math.min(1, 0.3 + ratio * 0.7)));
 
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     let rec = 0, lastR = 0;
-    for (let i = 0; i < drawCount; i++) {
+    for (let i = 0; i < s.tiles.length; i++) {
       const b = s.tiles[i];
+      if (b.gone) continue;
       if (b.alpha < 1) { b.alpha = Math.min(1, b.alpha + 0.06); if (b.alpha < 1) rec++; }
       if (b.r !== lastR) { lastR = b.r; ctx.font = `${Math.round(b.r * 1.2)}px system-ui,Apple Color Emoji,Segoe UI Emoji`; }
       ctx.save();
