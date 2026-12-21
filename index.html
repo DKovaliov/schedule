@@ -316,7 +316,7 @@ function fillClass(){
   const d = data.classes[mode].find(x => x.date === day), box = $("#day");
   box.className = animateNext ? "anim" : ""; animateNext = false;
   if (!d) { box.innerHTML = `<div class="empty">Расписания на этот день для ${esc(mode)} пока нет.</div>`; return; }
-  if (d.date.startsWith("00.")) { box.innerHTML = `<div class="empty">Расписание на этот день ещё не составлено.</div>`; return; }
+  if (d.pending || d.date.startsWith("00.")) { box.innerHTML = `<div class="empty">⏳ Расписание на этот день ещё не составлено.</div>`; return; }
   const sl = BELLS[d.weekday] || [], off = offsetFor(d, sl);
   let html = "";
   if (d.remote || (d.lessons.length && d.lessons.every(isRemote))) { const st = d.status || "Дистанционно"; html += `<p class="note">${/экзамен/i.test(st) ? "📝" : "🏠"} ${esc(st)}</p>`; }
@@ -409,10 +409,12 @@ function fillTeacher(){
   const box = $("#day");
   box.className = animateNext ? "anim" : ""; animateNext = false;
   if (day.startsWith("00.")) { box.innerHTML = `<div class="empty">Расписание на этот день ещё не составлено.</div>`; return; }
-  const rows = [], remote = [], occ = new Map(), mine = myClasses(), m = nowMin(), today = isToday(day), base = c => c.split(" ")[0];
+  const rows = [], remote = [], pending = [], occ = new Map(), mine = myClasses(), m = nowMin(), today = isToday(day), base = c => c.split(" ")[0];
   for (const [cname, days] of Object.entries(data.classes)) {
     const d = days.find(x => x.date === day); if (!d) continue;
     const sl = BELLS[d.weekday] || [], off = offsetFor(d, sl), c = normCls(cname);
+    if (mine.has(c) && d.pending) { pending.push(cname); continue; }
+    if (d.pending) continue;
     if (mine.has(c) && (d.remote || (d.lessons.length && d.lessons.every(isRemote)))) { remote.push(cname); continue; }
     if (d.remote) continue;
     d.lessons.forEach(l => {
@@ -450,6 +452,7 @@ function fillTeacher(){
   });
 
   let html = remote.length ? `<p class="note">🏠 Урока нет (дистанционно / экзамен): <b>${esc(remote.join(", "))}</b></p>` : "";
+  if (pending.length) html += `<p class="note">⏳ Расписание ещё не составлено: <b>${esc(pending.join(", "))}</b></p>`;
   html += [...new Set(warns)].map(w => `<p class="note bad">⚠ ${esc(w)}</p>`).join("");
   if (today) {
     const timed = rows.filter(r => r.b), fmt = x => x < 60 ? x + " мин" : `${x/60|0} ч ${x%60} мин`;
@@ -464,7 +467,7 @@ function fillTeacher(){
     return `<li class="${now?"now":""}" style="--i:${i}"><span class="n">${r.num}</span>
       <div class="t"><b>${r.warn ? "⚠ " : ""}${esc(r.cname)}</b><small>${esc(r.l.subject)}${r.l.note ? " · " + esc(r.l.note) : ""}</small></div>
       <div class="r">${r.l.room?`<strong>${esc(r.l.room)}</strong>`:""}${r.b?`<time>${r.b[0]}–${r.b[1]}</time>`:""}</div></li>`;
-  }).join("") + `</ol>` : (remote.length ? "" : `<div class="empty">В этот день ваших уроков в таблице нет.</div>`);
+  }).join("") + `</ol>` : (remote.length || pending.length ? "" : `<div class="empty">В этот день ваших уроков в таблице нет.</div>`);
   box.innerHTML = html;
 }
 

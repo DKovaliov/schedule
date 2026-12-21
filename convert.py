@@ -169,6 +169,9 @@ def collect_all(cands, workdir, local=(), keep_days=14):
         for cname, days in data.items():
             box = merged.setdefault(cname, {})
             for d in days:
+                old = box.get(d["date"])
+                if d.get("pending") and old and not old.get("pending"):
+                    continue  # «расписания ещё нет» не затирает настоящее расписание из другого файла
                 box[d["date"]] = d
     newest = files[-1][0]
     out = {c: sorted((d for d in box.values() if school_day(d["date"]) >= newest - keep_days),
@@ -316,10 +319,16 @@ def parse_table_simple(table):
             days.append((date, weekday_name(cells[0].text), []))
         days[-1][2].append(cells)
 
+    # «00.12» — администрация намеренно ставит нулевое число: расписания на этот день ещё нет.
+    # Дату достраиваем по соседним дням (чтобы вкладка встала на место), а уроки из шаблона не читаем.
+    pend = [bool(re.match(r"^0{1,2}\.\d{1,2}$", d[0].strip())) for d in days]
     days = fix_dates(days)
     out = {c: [] for c in classes.values()}
-    for date, wd, group in days:
+    for (date, wd, group), pd in zip(days, pend):
         for col, cname in classes.items():
+            if pd:
+                out[cname].append({"date": date, "weekday": wd, "start": None, "start_raw": None, "lessons": [], "pending": True})
+                continue
             start, start_raw, lessons = None, None, []
             for cells in group:
                 cell = cells[col]
@@ -400,10 +409,16 @@ def parse_table_profiles(table):
             days.append((date, weekday_name(cells[0].text), []))
         days[-1][2].append(cells)
 
+    # «00.12» — администрация намеренно ставит нулевое число: расписания на этот день ещё нет.
+    # Дату достраиваем по соседним дням (чтобы вкладка встала на место), а уроки из шаблона не читаем.
+    pend = [bool(re.match(r"^0{1,2}\.\d{1,2}$", d[0].strip())) for d in days]
     days = fix_dates(days)
     out = {c: [] for c in classes.values()}
-    for date, wd, group in days:
+    for (date, wd, group), pd in zip(days, pend):
         for col, cname in classes.items():
+            if pd:
+                out[cname].append({"date": date, "weekday": wd, "start": None, "start_raw": None, "lessons": [], "pending": True})
+                continue
             start, start_raw, lessons = None, None, []
             for cells in group:
                 if col >= len(cells):
