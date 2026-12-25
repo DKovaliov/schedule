@@ -151,9 +151,9 @@ const CFG = {
   // Вкладка «Мои уроки»: предметы и классы каждый учитель настраивает сам (кнопка ⚙), настройки хранятся на устройстве.
   teacher: {
     title: "Мои уроки",
-    home: /проф\s*час|кл\.?\s*час|классн\w*\s*час|на севере/i,   // что показывать в классе, где вы классный руководитель
+    home: /проф\s*час|кл\.?\s*час|классн\w*\s*час|на севере|линейк|уборк/i,   // что показывать в классе, где вы классный руководитель
     grades: {"Матем": [5, 6], "Алгебра": [7, 11], "Геометрия": [7, 11], "Вер и стат": [7, 11], "Физика": [7, 11], "Химия": [8, 11], "Инд проект": [10, 11]},   // в каких параллелях предмет бывает (остальные — без ограничений)
-    skip: /^(дистанц|внеур|проф|кл\.?\s*час|классн)/i              // эти названия не предлагаем в списке предметов
+    skip: /^(дистанц|внеур|проф|кл\.?\s*час|классн|линейк|генеральн)/i              // эти названия не предлагаем в списке предметов
   }
 };
 // Звонки (время полярной ночи, по документу школы)
@@ -173,7 +173,13 @@ const mins = t => { const [h,m] = t.split(":"); return +h*60 + +m; };
 const LAT = {A:"А",B:"В",C:"С",E:"Е",H:"Н",K:"К",M:"М",O:"О",P:"Р",T:"Т",X:"Х"};
 const normCls = c => c.toUpperCase().replace(/[ABCEHKMOPTX]/g, ch => LAT[ch]);
 const today0 = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
-function toDate(s){ const [d,m] = s.split(".").map(Number); if (!d || !m) return null; return new Date(today0().getFullYear(), m-1, d); }
+function toDate(s){
+  const [d,m] = s.split(".").map(Number); if (!d || !m) return null;
+  const t = today0(), y = t.getFullYear(); let r = new Date(y, m-1, d);
+  const diff = (r - t) / 864e5;                                   // дата «ближе всего к сегодняшней»: не дальше полугода
+  if (diff < -180) r = new Date(y + 1, m-1, d); else if (diff > 180) r = new Date(y - 1, m-1, d);
+  return r;
+}
 const isToday = s => { const d = toDate(s); return d && +d === +today0(); };
 const nowMin = () => { const n = new Date(); return n.getHours()*60 + n.getMinutes(); };
 
@@ -252,8 +258,9 @@ function mealsFor(cls, weekday){
   return [[t[0], "Завтрак", "🍳"], [t[1], "Обед", "🍽"]];
 }
 const slot = (d, sl, off, l) => (l.subject.startsWith("Внеур") && d.weekday !== "Четверг") ? null : sl[off + l.i - 1];
+const EVENT_RE = /^(линейка|кл\.?\s*час|проф\.?\s*час|генеральная уборка|внеур)/i;   // это не уроки
 const numLabel = (wd, off, l, b) => {
-  if (!b) return "•";
+  if (!b || EVENT_RE.test(l.subject.trim())) return "•";
   const k = off + l.i, n = (wd === "Понедельник" || wd === "Четверг") ? k - 1 : k;
   return n > 0 ? n : "•";
 };
@@ -274,6 +281,15 @@ function fixData(dt){
     });
     const k = L.findIndex(l => STATUS.test(l.subject.trim()));
     if (k >= 0 && (k === 0 || /[эз]кзамен/i.test(L[k].subject))) { d.remote = true; d.status = /[эз]кзамен/i.test(L[k].subject) ? "Тренировочный экзамен" : "Дистанционно"; L.splice(k, 1); }
+    const frag = l => !/[A-Za-zА-Яа-яЁё]{2}/.test(l.subject) && /^[А-ЯЁ](\s[А-ЯЁ])*$/i.test(l.subject.trim());   // «Г Е Н Е» — кусок вертикальной надписи
+    const kl = L.findIndex(l => /^кл\.?\s*час$/i.test(l.subject.trim()));
+    if (kl >= 0 && L.some(frag)) {
+      const before = L.slice(0, kl), after = L.slice(kl + 1);
+      const ev = (arr, name, word) => arr.some(frag) && arr.filter(frag).every(l => word.includes(l.subject.replace(/\s/g, "").toUpperCase())) && !arr.some(l => l.subject.trim() === name)
+        ? {subject: name, room: null, note: null, color: null, i: 0} : null;
+      const e1 = ev(before, "Линейка", "ЛИНЕЙКА"), e2 = ev(after, "Генеральная уборка", "ГЕНЕРАЛЬНАЯУБОРКА");
+      L = [...(e1 ? [e1] : []), ...before, L[kl], ...after, ...(e2 ? [e2] : [])];
+    }
     L = L.filter(l => /[A-Za-zА-Яа-яЁё]{2}/.test(l.subject));
     L.forEach((l, j) => l.i = j + 1);
     d.lessons = L;
@@ -366,7 +382,7 @@ function fillClass(){
     if (mk && b && !isRemote(l) && !d.remote) { const nx = sl[bell]; if (nx) meals.push({s: mins(b[1]), e: mins(nx[0]), n: mk[1], ic: mk[2]}); row += `<li class="meal" style="--i:${k}">${mk[2]} ${mk[1]} · ${nx ? b[1] + "–" + nx[0] : "после " + b[1]}</li>`; }
     return row;
   }).join("");
-  if (cl.length) html += `<p class="note bad">⚠ Возможная ошибка в расписании:<br>${[...new Set(cl.map(x => x.msg))].map(esc).join("<br>")}<br><button class="opt" id="rep" style="margin:8px 0 0">Сообщить учителю</button></p>`;
+  if (cl.length) html += `<p class="note bad">⚠ Возможная ошибка в расписании:<br>${[...new Set(cl.map(x => x.msg))].map(esc).join("<br>")}</p>`;
   if (today && times.length) {
     const fmt = x => x < 60 ? x + " мин" : `${x/60|0} ч ${x%60} мин`;
     const cur = times.find(x => m >= x.s && m < x.e), nxt = times.find(x => x.s > m), mw = meals.find(x => m >= x.s && m < x.e);
@@ -374,12 +390,6 @@ function fillClass(){
       : mw ? `${mw.ic} ${mw.n} · можно идти, до <b>${fmt(mw.e-m)}</b>` : nxt ? `${nxt.i === "•" ? "Занятие" : nxt.i + "-й урок"} через <b>${fmt(nxt.s-m)}</b>` : "Уроки закончились 🎉") + `</p>`;
   }
   box.innerHTML = html + `<ol>${rows}</ol>`;
-  const rb = $("#rep");
-  if (rb) rb.onclick = async () => {
-    const text = `Ошибка в расписании: ${mode}, ${d.weekday} ${d.date}.\n${[...new Set(cl.map(x => x.msg))].join("\n")}\nПроверьте, пожалуйста.`;
-    try { if (navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); rb.textContent = "Скопировано ✓"; } }
-    catch(e) { if (e && e.name !== "AbortError") rb.textContent = "Не получилось скопировать"; }
-  };
 }
 
 // ---------- вкладка «Учитель» ----------
