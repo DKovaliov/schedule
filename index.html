@@ -312,6 +312,36 @@ function renderClass(){
   $("#app").innerHTML = tabsHtml(dates) + `<div id="day"></div>`;
   bindTabs(fillClass); fillClass();
 }
+// Конфликты, которые видны и ученику: кабинет занят другим классом; учитель (если назван в примечании) одновременно в двух местах
+const TEACHER_RE = /[А-ЯЁ][а-яё]+\s+[А-ЯЁ]\.\s?[А-ЯЁ]\./;
+function dayClashes(cname, dayStr){
+  const rooms = new Map(), teachers = new Map(), mine = [], base = c => c.split(" ")[0];
+  const put = (mp, k, it) => { if (!mp.has(k)) mp.set(k, []); mp.get(k).push(it); };
+  for (const [c, days] of Object.entries(data.classes)) {
+    const d = days.find(x => x.date === dayStr);
+    if (!d || d.pending || d.remote) continue;
+    const sl = BELLS[d.weekday] || [], off = offsetFor(d, sl);
+    if (d.start && !sl.some(x => x[0] === d.start)) continue;   // «К 10.45» не совпало со звонком — время уроков приблизительное, не рискуем ложной тревогой
+    d.lessons.forEach(l => {
+      const b = slot(d, sl, off, l); if (!b || isRemote(l)) return;
+      const idx = off + l.i - 1, room = (l.room || "").trim(), t = (TEACHER_RE.exec(l.note || "") || [])[0];
+      const it = {c, l, idx, room, t, num: numLabel(d.weekday, off, l, b)};
+      if (/^\d+$/.test(room)) put(rooms, idx + "|" + room, it);
+      if (t) put(teachers, idx + "|" + t, it);
+      if (c === cname) mine.push(it);
+    });
+  }
+  const out = [], cap = x => x.charAt(0).toUpperCase() + x.slice(1);
+  mine.forEach(m => {
+    const other = o => base(o.c) !== base(m.c) && !(o.l.subject === m.l.subject && (o.l.room || "") === (m.l.room || ""));   // сдвоенный урок двух классов — не ошибка
+    const r = m.room ? (rooms.get(m.idx + "|" + m.room) || []).filter(other) : [];
+    if (r.length) out.push({l: m.l, msg: `${cap(lessonName(m.num))}: кабинет ${m.room} занят ещё и у ${r.map(o => `${o.c} (${o.l.subject})`).join(", ")}`});
+    const t = m.t ? (teachers.get(m.idx + "|" + m.t) || []).filter(other) : [];
+    if (t.length) out.push({l: m.l, msg: `${cap(lessonName(m.num))}: ${m.t} одновременно ещё и у ${t.map(o => o.c).join(", ")}`});
+  });
+  return out;
+}
+
 function fillClass(){
   const d = data.classes[mode].find(x => x.date === day), box = $("#day");
   box.className = animateNext ? "anim" : ""; animateNext = false;
@@ -324,18 +354,19 @@ function fillClass(){
   else if (d.start_raw) html += `<p class="note bad">Начало: «${esc(d.start_raw)}» — время в таблице записано с ошибкой.</p>`;
   if (!d.lessons.length) { box.innerHTML = html + (d.remote ? "" : `<div class="empty">На этот день в таблице ничего нет.</div>`); return; }
   const m = nowMin(), today = isToday(d.date), times = [], meals = [];
-  const ml = mealsFor(mode, d.weekday);
+  const ml = mealsFor(mode, d.weekday), cl = d.remote ? [] : dayClashes(mode, d.date);
   const rows = d.lessons.map((l, k) => {
     const b = slot(d, sl, off, l); if (b && !isRemote(l) && !d.remote) times.push({s:mins(b[0]), e:mins(b[1]), i:numLabel(d.weekday, off, l, b)});
     const now = today && b && m >= mins(b[0]) && m < mins(b[1]);
     let row = `<li class="${now?"now":""}" style="--i:${k};${l.color?`--c:${esc(l.color)}`:""}"><span class="n">${numLabel(d.weekday, off, l, b)}</span>
-      <div class="t"><b>${esc(l.subject)}</b>${l.note?`<small>${esc(l.note)}</small>`:""}</div>
+      <div class="t"><b>${cl.some(x => x.l === l) ? "⚠ " : ""}${esc(l.subject)}</b>${l.note?`<small>${esc(l.note)}</small>`:""}</div>
       <div class="r">${l.room?`<strong>${esc(l.room)}</strong>`:""}${b?`<time>${b[0]}–${b[1]}</time>`:""}</div></li>`;
     const bell = off + l.i;
     const mk = ml.find(x => x[0] === bell);
     if (mk && b && !isRemote(l) && !d.remote) { const nx = sl[bell]; if (nx) meals.push({s: mins(b[1]), e: mins(nx[0]), n: mk[1], ic: mk[2]}); row += `<li class="meal" style="--i:${k}">${mk[2]} ${mk[1]} · ${nx ? b[1] + "–" + nx[0] : "после " + b[1]}</li>`; }
     return row;
   }).join("");
+  if (cl.length) html += `<p class="note bad">⚠ Возможная ошибка в расписании:<br>${[...new Set(cl.map(x => x.msg))].map(esc).join("<br>")}<br><button class="opt" id="rep" style="margin:8px 0 0">Сообщить учителю</button></p>`;
   if (today && times.length) {
     const fmt = x => x < 60 ? x + " мин" : `${x/60|0} ч ${x%60} мин`;
     const cur = times.find(x => m >= x.s && m < x.e), nxt = times.find(x => x.s > m), mw = meals.find(x => m >= x.s && m < x.e);
@@ -343,6 +374,12 @@ function fillClass(){
       : mw ? `${mw.ic} ${mw.n} · можно идти, до <b>${fmt(mw.e-m)}</b>` : nxt ? `${nxt.i === "•" ? "Занятие" : nxt.i + "-й урок"} через <b>${fmt(nxt.s-m)}</b>` : "Уроки закончились 🎉") + `</p>`;
   }
   box.innerHTML = html + `<ol>${rows}</ol>`;
+  const rb = $("#rep");
+  if (rb) rb.onclick = async () => {
+    const text = `Ошибка в расписании: ${mode}, ${d.weekday} ${d.date}.\n${[...new Set(cl.map(x => x.msg))].join("\n")}\nПроверьте, пожалуйста.`;
+    try { if (navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); rb.textContent = "Скопировано ✓"; } }
+    catch(e) { if (e && e.name !== "AbortError") rb.textContent = "Не получилось скопировать"; }
+  };
 }
 
 // ---------- вкладка «Учитель» ----------
