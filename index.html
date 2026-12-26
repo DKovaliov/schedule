@@ -621,10 +621,21 @@ function buildPile(s, w, h){
         const radius = 15 + (layer === 1 ? 2 : 0);
         const rot = jx * 0.8;
         const e = SCHOOL[(r * 3 + c * 7 + layer * 5) % SCHOOL.length];
-        s.tiles.push({x, y, r: radius, rot, e, layer, alpha: 1, gone: false});
+        s.tiles.push({x, y, hx: x, hy: y, tx: x, ty: y, r: radius, rot, e, layer, alpha: 1, gone: false});
       }
     }
   }
+  const cx = w / 2, cy = h / 2;   // «места» кучи от центра к краям: на них встают оставшиеся смайлики
+  s.slots = s.tiles.map(t => ({x: t.hx, y: t.hy})).sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+}
+
+// оставшиеся смайлики занимают самые центральные места и плавно сползаются туда (snap — сразу, без анимации)
+function relayout(s, snap){
+  if (!s.slots || !s.tiles.length) return;
+  const cx = s.w / 2, cy = s.h / 2;
+  const alive = s.tiles.filter(t => !t.gone).sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+  alive.forEach((t, i) => { const sl = s.slots[i]; t.tx = sl.x; t.ty = sl.y; if (snap) { t.x = sl.x; t.y = sl.y; } });
+  s.moving = true; s.dirty = true;
 }
 
 // сколько плиток должно быть на экране: ровно пропорционально остатку (пока остаток > 0 — хотя бы одна)
@@ -637,6 +648,7 @@ function settlePile(s){
   for (let i = idx.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [idx[i], idx[j]] = [idx[j], idx[i]]; }
   for (let k = 0; k < s.vis - target; k++) s.tiles[idx[k]].gone = true;
   s.vis = target;
+  relayout(s, true);
 }
 function ratePerSec(s){ return s.total / Math.max(1, s.durationSec); }
 function clickPower(s){
@@ -654,7 +666,7 @@ function autoPower(s){
   const budgetPerSec = ratePerSec(s) * (0.08 + s.autoLv * 0.055) * capMult;
   return Math.max(8, Math.round(budgetPerSec / ticksPerSec));
 }
-function upgradePool(s){ return s.total * 0.30; }
+function upgradePool(s){ return s.total * 0.10; }   // подобрано симуляцией: MAX и по силе, и по авто набирается примерно на 40–70% кучи
 function clickCost(s){
   const w = [0.05, 0.08, 0.12, 0.17, 0.23, 0.31, 0.42, 0.56, 0.75, 1];
   return Math.max(300, Math.round(upgradePool(s) * w[Math.min(MAX_LV - 1, s.clickLv - 1)]));
@@ -686,12 +698,13 @@ function removeAmount(amount, x, y, fromClick = false, radius = 0, grantTokens =
     const deco = fromClick ? clickPopCount(s) : (radius > 0 ? 52 : 1);   // и столько просто «подпрыгнут»
     const alive = s.tiles.filter(t => !t.gone).map(t => ({t, d: Math.hypot(t.x - px, t.y - py) - (t.layer ? 10 : 0)})).sort((a, b) => a.d - b.d);
     const n = Math.min(alive.length, Math.max(need, deco));
-    let shown = 0;
+    let shown = 0, popped = 0;
     for (let i = 0; i < n; i++) {
       const t = alive[i].t;
-      if (i < need) { t.gone = true; s.vis--; if (shown++ < 80) spawnBurst(s, t); }
+      if (i < need) { t.gone = true; s.vis--; popped++; if (shown++ < 80) spawnBurst(s, t); }
       else { spawnBurst(s, t); t.e = SCHOOL[(Math.random() * SCHOOL.length) | 0]; t.rot = (Math.random() - 0.5) * 0.85; t.alpha = 0.25; }
     }
+    if (popped) relayout(s);
   }
   if (x != null && y != null) {
     s.floats.push({x, y, text: `-${actual.toLocaleString("ru-RU")}`, a: 1, dy: 0});
@@ -709,7 +722,8 @@ function addPile(amount){
   s.dirty = true;
   const back = Math.max(0, tilesFor(s) - s.vis);               // вернуть на экран столько плиток
   const gone = s.tiles.filter(t => t.gone).sort(() => Math.random() - 0.5);
-  for (let i = 0; i < Math.min(back, gone.length); i++) { gone[i].gone = false; gone[i].alpha = 0.25; s.vis++; }
+  for (let i = 0; i < Math.min(back, gone.length); i++) { const t = gone[i]; t.gone = false; t.alpha = 0.25; t.x = s.w / 2; t.y = s.h / 2; s.vis++; }   // новые смайлики «выкатываются» из центра
+  relayout(s);
   s.floats.push({x: s.w * 0.5, y: s.h * 0.5, text: `+${add.toLocaleString("ru-RU")}`, a: 1, dy: 0});
   syncHud();
 }
@@ -886,6 +900,7 @@ function renderGame(){
   stopGame();
   if (!gState || gState.left <= 0) gState = makeGame();
   const s = gState;
+  if (s.suck) { const r = s.suck.run; s.suck = null; r(); }   // взрыв, который не успел сработать, срабатывает сразу
   s.lastTick = Date.now(); s.acc = 0; s.dirty = true;   // пока вы были не в игре, время игры стояло
   if (s.isLive) s.remSec = lessonSecondsLeft();
   $("#app").innerHTML = `
@@ -960,16 +975,19 @@ function renderGame(){
     s.waveCd = sec;
     s.waveStep = (step + 1) % 12;
 
-    const cx = s.w * (0.25 + Math.random() * 0.5);
-    const cy = s.h * (0.25 + Math.random() * 0.5);
+    const cx = s.w * (0.5 + (Math.random() - 0.5) * 0.16);   // куча лежит пятном посередине — бьём по нему
+    const cy = s.h * (0.5 + (Math.random() - 0.5) * 0.16);
     const maxR = Math.hypot(s.w, s.h) * (isBoom ? 0.68 : 0.48);
-    s.waves.push({x: cx, y: cy, r: 14, maxR, a: 1, storm: isBoom});
-    if (isBoom) s.waves.push({x: cx, y: cy, r: 4, maxR: maxR * 0.85, a: 0.95, storm: true});
 
     const baseDmg = Math.max(clickPower(s) * 3, ratePerSec(s) * 0.7);
     const dmg = Math.round(baseDmg * mult * (isBoom ? 1.45 : 1));
     s.lastEvent = isBoom ? `💥 Мега-БУМ 60с! -${dmg.toLocaleString("ru-RU")}` : `💥 Взрыв ${sec}с (${mult.toFixed(2)}x)`;
-    removeAmount(dmg, cx, cy, false, maxR * 0.76, true);
+    s.suck = {x: cx, y: cy, f: 0, run: () => {
+      s.waves.push({x: cx, y: cy, r: 14, maxR, a: 1, storm: isBoom});
+      if (isBoom) s.waves.push({x: cx, y: cy, r: 4, maxR: maxR * 0.85, a: 0.95, storm: true});
+      removeAmount(dmg, cx, cy, false, maxR * 0.76, true);
+    }};
+    s.dirty = true;
     syncOrbs();
   };
   $("#o-wheel").onclick = openFortuneWheel;
@@ -996,10 +1014,12 @@ function renderGame(){
     ctx.clearRect(0, 0, s.w, s.h);
 
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    let rec = 0, lastR = 0;
+    let rec = 0, lastR = 0, mv = 0;
     for (let i = 0; i < s.tiles.length; i++) {
       const b = s.tiles[i];
       if (b.gone) continue;
+      if (s.suck) { b.x += (s.suck.x - b.x) * 0.24; b.y += (s.suck.y - b.y) * 0.24; mv++; }
+      else { const dx = b.tx - b.x, dy = b.ty - b.y; if (dx * dx + dy * dy > 0.25) { b.x += dx * 0.2; b.y += dy * 0.2; mv++; } else { b.x = b.tx; b.y = b.ty; } }
       if (b.alpha < 1) { b.alpha = Math.min(1, b.alpha + 0.06); if (b.alpha < 1) rec++; }
       if (b.r !== lastR) { lastR = b.r; ctx.font = `${Math.round(b.r * 1.2)}px system-ui,Apple Color Emoji,Segoe UI Emoji`; }
       ctx.save();
@@ -1013,7 +1033,8 @@ function renderGame(){
       ctx.fillText(b.e, 0, 1);
       ctx.restore();
     }
-    s.recovering = rec;
+    s.recovering = rec; s.moving = mv > 0;
+    if (s.suck && ++s.suck.f >= 9) { const run = s.suck.run; s.suck = null; run(); relayout(s); }   // втянули — теперь лопаем
 
     for (let i = s.waves.length - 1; i >= 0; i--) {
       const wv = s.waves[i];
@@ -1083,7 +1104,7 @@ function renderGame(){
   // перерисовываем только когда что-то изменилось: на телефоне экономит батарею
   const step = () => {
     if (!playing) return;
-    if (s.dirty || s.bursts.length || s.waves.length || s.floats.length || s.recovering > 0 || s.left <= 0) {
+    if (s.dirty || s.bursts.length || s.waves.length || s.floats.length || s.recovering > 0 || s.moving || s.suck || s.left <= 0) {
       s.dirty = false;
       if (draw()) return;
     }
