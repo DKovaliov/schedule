@@ -625,17 +625,6 @@ function buildPile(s, w, h){
       }
     }
   }
-  const cx = w / 2, cy = h / 2;   // «места» кучи от центра к краям: на них встают оставшиеся смайлики
-  s.slots = s.tiles.map(t => ({x: t.hx, y: t.hy})).sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
-}
-
-// оставшиеся смайлики занимают самые центральные места и плавно сползаются туда (snap — сразу, без анимации)
-function relayout(s, snap){
-  if (!s.slots || !s.tiles.length) return;
-  const cx = s.w / 2, cy = s.h / 2;
-  const alive = s.tiles.filter(t => !t.gone).sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
-  alive.forEach((t, i) => { const sl = s.slots[i]; t.tx = sl.x; t.ty = sl.y; if (snap) { t.x = sl.x; t.y = sl.y; } });
-  s.moving = true; s.dirty = true;
 }
 
 // сколько плиток должно быть на экране: ровно пропорционально остатку (пока остаток > 0 — хотя бы одна)
@@ -648,7 +637,6 @@ function settlePile(s){
   for (let i = idx.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [idx[i], idx[j]] = [idx[j], idx[i]]; }
   for (let k = 0; k < s.vis - target; k++) s.tiles[idx[k]].gone = true;
   s.vis = target;
-  relayout(s, true);
 }
 function ratePerSec(s){ return s.total / Math.max(1, s.durationSec); }
 function clickPower(s){
@@ -666,15 +654,10 @@ function autoPower(s){
   const budgetPerSec = ratePerSec(s) * (0.08 + s.autoLv * 0.055) * capMult;
   return Math.max(8, Math.round(budgetPerSec / ticksPerSec));
 }
-function upgradePool(s){ return s.total * 0.10; }   // подобрано симуляцией: MAX и по силе, и по авто набирается примерно на 40–70% кучи
-function clickCost(s){
-  const w = [0.05, 0.08, 0.12, 0.17, 0.23, 0.31, 0.42, 0.56, 0.75, 1];
-  return Math.max(300, Math.round(upgradePool(s) * w[Math.min(MAX_LV - 1, s.clickLv - 1)]));
-}
-function autoCost(s){
-  const w = [0.06, 0.09, 0.14, 0.20, 0.28, 0.38, 0.50, 0.65, 0.82, 1];
-  return Math.max(500, Math.round(upgradePool(s) * w[Math.min(MAX_LV - 1, s.autoLv)]));
-}
+// Цены растут равномерно (1×, 2×, 3×…). Все прокачки вместе стоят ~90% кучи: подобрано симуляцией —
+// ~4-й уровень к концу первой минуты из пяти, 6-й примерно на 30% кучи, максимум — ближе к концу (с колесом фортуны ~80%).
+function clickCost(s){ const k = Math.min(MAX_LV - 1, s.clickLv); return Math.max(300, Math.round(s.total * 0.9 * 0.45 * k / 45)); }
+function autoCost(s){ const k = Math.min(MAX_LV, s.autoLv + 1); return Math.max(500, Math.round(s.total * 0.9 * 0.55 * k / 55)); }
 function clickPopCount(s){ return [2, 3, 5, 7, 9, 12, 15, 18, 22, 26][Math.min(MAX_LV - 1, s.clickLv - 1)]; }
 function waveCdForStep(step){ return 5 + 5 * step; }
 function waveMultForStep(step){ return 1 + 0.10 * step; }
@@ -698,13 +681,12 @@ function removeAmount(amount, x, y, fromClick = false, radius = 0, grantTokens =
     const deco = fromClick ? clickPopCount(s) : (radius > 0 ? 52 : 1);   // и столько просто «подпрыгнут»
     const alive = s.tiles.filter(t => !t.gone).map(t => ({t, d: Math.hypot(t.x - px, t.y - py) - (t.layer ? 10 : 0)})).sort((a, b) => a.d - b.d);
     const n = Math.min(alive.length, Math.max(need, deco));
-    let shown = 0, popped = 0;
+    let shown = 0;
     for (let i = 0; i < n; i++) {
       const t = alive[i].t;
-      if (i < need) { t.gone = true; s.vis--; popped++; if (shown++ < 80) spawnBurst(s, t); }
+      if (i < need) { t.gone = true; s.vis--; if (shown++ < 80) spawnBurst(s, t); }
       else { spawnBurst(s, t); t.e = SCHOOL[(Math.random() * SCHOOL.length) | 0]; t.rot = (Math.random() - 0.5) * 0.85; t.alpha = 0.25; }
     }
-    if (popped) relayout(s);
   }
   if (x != null && y != null) {
     s.floats.push({x, y, text: `-${actual.toLocaleString("ru-RU")}`, a: 1, dy: 0});
@@ -722,8 +704,7 @@ function addPile(amount){
   s.dirty = true;
   const back = Math.max(0, tilesFor(s) - s.vis);               // вернуть на экран столько плиток
   const gone = s.tiles.filter(t => t.gone).sort(() => Math.random() - 0.5);
-  for (let i = 0; i < Math.min(back, gone.length); i++) { const t = gone[i]; t.gone = false; t.alpha = 0.25; t.x = s.w / 2; t.y = s.h / 2; s.vis++; }   // новые смайлики «выкатываются» из центра
-  relayout(s);
+  for (let i = 0; i < Math.min(back, gone.length); i++) { const t = gone[i]; t.gone = false; t.alpha = 0.25; t.x = t.tx; t.y = t.ty; s.vis++; }
   s.floats.push({x: s.w * 0.5, y: s.h * 0.5, text: `+${add.toLocaleString("ru-RU")}`, a: 1, dy: 0});
   syncHud();
 }
@@ -975,8 +956,8 @@ function renderGame(){
     s.waveCd = sec;
     s.waveStep = (step + 1) % 12;
 
-    const cx = s.w * (0.5 + (Math.random() - 0.5) * 0.16);   // куча лежит пятном посередине — бьём по нему
-    const cy = s.h * (0.5 + (Math.random() - 0.5) * 0.16);
+    const cx = s.w * (0.25 + Math.random() * 0.5);
+    const cy = s.h * (0.25 + Math.random() * 0.5);
     const maxR = Math.hypot(s.w, s.h) * (isBoom ? 0.68 : 0.48);
 
     const baseDmg = Math.max(clickPower(s) * 3, ratePerSec(s) * 0.7);
@@ -1034,7 +1015,7 @@ function renderGame(){
       ctx.restore();
     }
     s.recovering = rec; s.moving = mv > 0;
-    if (s.suck && ++s.suck.f >= 9) { const run = s.suck.run; s.suck = null; run(); relayout(s); }   // втянули — теперь лопаем
+    if (s.suck && ++s.suck.f >= 9) { const run = s.suck.run; s.suck = null; run(); s.moving = true; s.dirty = true; }   // втянули — теперь лопаем
 
     for (let i = s.waves.length - 1; i >= 0; i--) {
       const wv = s.waves[i];
