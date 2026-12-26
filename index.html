@@ -628,6 +628,36 @@ function buildPile(s, w, h){
 }
 
 // сколько плиток должно быть на экране: ровно пропорционально остатку (пока остаток > 0 — хотя бы одна)
+// центр оставшейся кучи
+function pileCentroid(s){
+  const al = s.tiles.filter(t => !t.gone);
+  if (!al.length) return {x: s.w / 2, y: s.h / 2};
+  return {x: al.reduce((a, t) => a + t.tx, 0) / al.length, y: al.reduce((a, t) => a + t.ty, 0) / al.length};
+}
+// оставшиеся смайлики складываются плотным пятном вокруг точки взрыва и там остаются (кучка не расползается, пока вы не взорвёте снова)
+function gatherPile(s, cx, cy){
+  const alive = s.tiles.filter(t => !t.gone), n = alive.length;
+  if (!n) return;
+  const w2 = s.w / 2, h2 = s.h / 2;
+  const slots = s.tiles.map(t => ({x: t.hx - w2, y: t.hy - h2})).sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
+  const R = Math.hypot(slots[n - 1].x, slots[n - 1].y);
+  const clamp = (v, lo, hi) => Math.min(Math.max(v, Math.min(lo, hi)), Math.max(lo, hi));
+  const bx = clamp(cx, R + 8, s.w - R - 8), by = clamp(cy, R + 8, s.h - R - 8);   // пятно целиком на экране
+  alive.sort((a, b) => Math.hypot(a.tx - cx, a.ty - cy) - Math.hypot(b.tx - cx, b.ty - cy));
+  alive.forEach((t, i) => { t.tx = t.hx = bx + slots[i].x; t.ty = t.hy = by + slots[i].y; });
+  s.moving = true; s.dirty = true;
+}
+// взрыв: смайлики стягиваются к точке, лопаются, остаток собирается кучкой
+function startBlast(s, dmg, maxR, storm, grant){
+  const c = pileCentroid(s), cx = c.x + (Math.random() - 0.5) * s.w * 0.08, cy = c.y + (Math.random() - 0.5) * s.h * 0.08;
+  s.suck = {x: cx, y: cy, f: 0, run: () => {
+    s.waves.push({x: cx, y: cy, r: 14, maxR, a: 1, storm});
+    if (storm) s.waves.push({x: cx, y: cy, r: 4, maxR: maxR * 0.85, a: 0.95, storm: true});
+    removeAmount(dmg, cx, cy, false, maxR * 0.76, grant);
+    gatherPile(s, cx, cy);
+  }};
+  s.dirty = true;
+}
 function tilesFor(s){ return s.left <= 0 ? 0 : Math.max(1, Math.ceil(s.tiles.length * s.left / Math.max(1, s.total))); }
 // подгоняем кучу под остаток (после смены размера окна)
 function settlePile(s){
@@ -704,7 +734,11 @@ function addPile(amount){
   s.dirty = true;
   const back = Math.max(0, tilesFor(s) - s.vis);               // вернуть на экран столько плиток
   const gone = s.tiles.filter(t => t.gone).sort(() => Math.random() - 0.5);
-  for (let i = 0; i < Math.min(back, gone.length); i++) { const t = gone[i]; t.gone = false; t.alpha = 0.25; t.x = t.tx; t.y = t.ty; s.vis++; }
+  for (let i = 0; i < Math.min(back, gone.length); i++) {
+    const t = gone[i], al = s.tiles.filter(q => !q.gone), anc = al.length ? al[(Math.random() * al.length) | 0] : null;
+    if (anc) { t.tx = t.hx = Math.min(s.w - 10, Math.max(10, anc.tx + (Math.random() - 0.5) * 30)); t.ty = t.hy = Math.min(s.h - 10, Math.max(10, anc.ty + (Math.random() - 0.5) * 30)); }
+    t.gone = false; t.alpha = 0.25; t.x = t.tx; t.y = t.ty; s.vis++;
+  }
   s.floats.push({x: s.w * 0.5, y: s.h * 0.5, text: `+${add.toLocaleString("ru-RU")}`, a: 1, dy: 0});
   syncHud();
 }
@@ -739,8 +773,7 @@ function applyWheelPrize(item){
     s.lastEvent = "🟢 x3 клик";
   } else if (item.id === "boom") {
     const amt = Math.max(1, Math.round(s.total * 0.05));
-    s.waves.push({x: s.w * 0.5, y: s.h * 0.5, r: 16, maxR: Math.hypot(s.w, s.h) * 0.55, a: 1, storm: true});
-    removeAmount(amt, s.w * 0.5, s.h * 0.5, false, Math.hypot(s.w, s.h) * 0.65, false);
+    startBlast(s, amt, Math.hypot(s.w, s.h) * 0.65, true, false);
     s.lastEvent = "🟢 БУМ!";
   }
   s.dirty = true;
@@ -956,19 +989,11 @@ function renderGame(){
     s.waveCd = sec;
     s.waveStep = (step + 1) % 12;
 
-    const cx = s.w * (0.25 + Math.random() * 0.5);
-    const cy = s.h * (0.25 + Math.random() * 0.5);
     const maxR = Math.hypot(s.w, s.h) * (isBoom ? 0.68 : 0.48);
-
     const baseDmg = Math.max(clickPower(s) * 3, ratePerSec(s) * 0.7);
     const dmg = Math.round(baseDmg * mult * (isBoom ? 1.45 : 1));
     s.lastEvent = isBoom ? `💥 Мега-БУМ 60с! -${dmg.toLocaleString("ru-RU")}` : `💥 Взрыв ${sec}с (${mult.toFixed(2)}x)`;
-    s.suck = {x: cx, y: cy, f: 0, run: () => {
-      s.waves.push({x: cx, y: cy, r: 14, maxR, a: 1, storm: isBoom});
-      if (isBoom) s.waves.push({x: cx, y: cy, r: 4, maxR: maxR * 0.85, a: 0.95, storm: true});
-      removeAmount(dmg, cx, cy, false, maxR * 0.76, true);
-    }};
-    s.dirty = true;
+    startBlast(s, dmg, maxR, isBoom, true);
     syncOrbs();
   };
   $("#o-wheel").onclick = openFortuneWheel;
