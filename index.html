@@ -828,6 +828,12 @@ function fireBoom(s){
   s.dirty = true;
 }
 
+// применяем выпавший приз (и «БУМ!»), когда окно колеса закрыто
+function applyPending(s){
+  if (s.pendingPrize) { const pz = s.pendingPrize; s.pendingPrize = null; applyWheelPrize(pz); }
+  if (s.boomPending) fireBoom(s);
+}
+
 function pickWheelIndex(s){
   const n = WHEEL_ITEMS.length;
   const nearEnd = s.remSec <= Math.max(20, s.durationSec * 0.35);
@@ -901,7 +907,7 @@ function openFortuneWheel(){
   };
 
   const closeBtn = $("#w-close");
-  const closeWheel = () => { backdrop.remove(); if (gState && gState.boomPending) fireBoom(gState); };
+  const closeWheel = () => { backdrop.remove(); if (gState) applyPending(gState); };
   closeBtn.onclick = closeWheel;
   backdrop.onclick = e => { if (e.target === backdrop && !closeBtn.disabled) closeWheel(); };
 
@@ -914,7 +920,7 @@ function openFortuneWheel(){
       requestAnimationFrame(animWheel);
     } else {
       const prize = WHEEL_ITEMS[pickIdx];
-      applyWheelPrize(prize);
+      if (gState) gState.pendingPrize = prize;   // приз сработает, когда вы закроете окно — чтобы всё было видно на куче
       const res = $("#w-res");
       res.className = "w-res " + (prize.good ? "good" : "bad");
       res.textContent = (prize.good ? "🟢 " : "🔴 ") + prize.label;
@@ -963,7 +969,7 @@ function renderGame(){
   stopGame();
   if (!gState || gState.left <= 0) gState = makeGame();
   const s = gState;
-  if (s.boomPending) fireBoom(s);
+  applyPending(s);   // приз, который не успели применить (вышли, не закрыв окно), срабатывает сразу
   if (s.suck) { const r = s.suck.run; s.suck = null; r(); }   // взрыв, который не успел сработать, срабатывает сразу
   s.lastTick = Date.now(); s.acc = 0; s.dirty = true;   // пока вы были не в игре, время игры стояло
   if (s.isLive) s.remSec = lessonSecondsLeft();
