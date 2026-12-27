@@ -565,6 +565,17 @@ function audioCtx(){
   if (gAudio.state === "suspended") gAudio.resume().catch(() => {});
   return gAudio;
 }
+// короткий щелчок — как язычок трещотки на колесе фортуны
+function playTick(pitch = 1){
+  try {
+    if (gMuted) return;
+    const ac = audioCtx(); if (!ac) return;
+    const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+    o.type = "triangle"; o.frequency.setValueAtTime(1700 * pitch, t); o.frequency.exponentialRampToValueAtTime(900 * pitch, t + 0.02);
+    g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.03);
+    o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 0.035);
+  } catch(e) {}
+}
 // power 0..1: от глухого хлопка до «атомного» БУУУМ
 function playBoom(power = 0.5){
   try {
@@ -911,11 +922,15 @@ function openFortuneWheel(){
   closeBtn.onclick = closeWheel;
   backdrop.onclick = e => { if (e.target === backdrop && !closeBtn.disabled) closeWheel(); };
 
+  let lastIdx = -1, lastTick = 0;
   const animWheel = now => {
     if (!backdrop.isConnected) return;
     const t = Math.min(1, (now - startTime) / duration);
-    const ease = 1 - Math.pow(1 - t, 3);
-    drawWheel(finalAngle * ease);
+    const ease = 1 - Math.pow(1 - t, 3), angle = finalAngle * ease;
+    drawWheel(angle);
+    // щелчок каждый раз, когда под стрелкой проходит граница сектора: сначала часто, к остановке всё реже
+    const idx = Math.floor((((pointerAngle - angle) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / arc);
+    if (idx !== lastIdx) { if (lastIdx !== -1 && now - lastTick > 28) { playTick(0.9 + Math.random() * 0.25); lastTick = now; } lastIdx = idx; }
     if (t < 1) {
       requestAnimationFrame(animWheel);
     } else {
