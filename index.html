@@ -621,25 +621,19 @@ function buildPile(s, w, h){
         const radius = 15 + (layer === 1 ? 2 : 0);
         const rot = jx * 0.8;
         const e = SCHOOL[(r * 3 + c * 7 + layer * 5) % SCHOOL.length];
-        s.tiles.push({x, y, hx: x, hy: y, tx: x, ty: y, r: radius, rot, e, layer, alpha: 1, gone: false});
+        s.tiles.push({x, y, ox: x, oy: y, hx: x, hy: y, tx: x, ty: y, r: radius, rot, e, layer, alpha: 1, gone: false});
       }
     }
   }
 }
 
 // сколько плиток должно быть на экране: ровно пропорционально остатку (пока остаток > 0 — хотя бы одна)
-// центр оставшейся кучи
-function pileCentroid(s){
-  const al = s.tiles.filter(t => !t.gone);
-  if (!al.length) return {x: s.w / 2, y: s.h / 2};
-  return {x: al.reduce((a, t) => a + t.tx, 0) / al.length, y: al.reduce((a, t) => a + t.ty, 0) / al.length};
-}
 // оставшиеся смайлики складываются плотным пятном вокруг точки взрыва и там остаются (кучка не расползается, пока вы не взорвёте снова)
 function gatherPile(s, cx, cy){
   const alive = s.tiles.filter(t => !t.gone), n = alive.length;
   if (!n) return;
-  const w2 = s.w / 2, h2 = s.h / 2;
-  const slots = s.tiles.map(t => ({x: t.hx - w2, y: t.hy - h2})).sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
+  const gx = s.tiles.reduce((a, t) => a + t.ox, 0) / s.tiles.length, gy = s.tiles.reduce((a, t) => a + t.oy, 0) / s.tiles.length;   // места берём из исходной сетки, отсчитывая от её центра
+  const slots = s.tiles.map(t => ({x: t.ox - gx, y: t.oy - gy})).sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
   const R = Math.hypot(slots[n - 1].x, slots[n - 1].y);
   const clamp = (v, lo, hi) => Math.min(Math.max(v, Math.min(lo, hi)), Math.max(lo, hi));
   const bx = clamp(cx, R + 8, s.w - R - 8), by = clamp(cy, R + 8, s.h - R - 8);   // пятно целиком на экране
@@ -649,7 +643,7 @@ function gatherPile(s, cx, cy){
 }
 // взрыв: смайлики стягиваются к точке, лопаются, остаток собирается кучкой
 function startBlast(s, dmg, maxR, storm, grant){
-  const c = pileCentroid(s), cx = c.x + (Math.random() - 0.5) * s.w * 0.08, cy = c.y + (Math.random() - 0.5) * s.h * 0.08;
+  const cx = s.w / 2, cy = s.h / 2;   // взрыв всегда в центре, поэтому и куча собирается в центре
   s.suck = {x: cx, y: cy, f: 0, run: () => {
     s.waves.push({x: cx, y: cy, r: 14, maxR, a: 1, storm});
     if (storm) s.waves.push({x: cx, y: cy, r: 4, maxR: maxR * 0.85, a: 0.95, storm: true});
@@ -773,11 +767,23 @@ function applyWheelPrize(item){
     s.lastEvent = "🟢 x3 клик";
   } else if (item.id === "boom") {
     const amt = Math.max(1, Math.round(s.total * 0.05));
-    startBlast(s, amt, Math.hypot(s.w, s.h) * 0.65, true, false);
+    s.boomPending = amt;   // сам «БУМ!» случится, когда вы закроете окно колеса
+    s.lastEvent = "🟢 БУМ!";
     s.lastEvent = "🟢 БУМ!";
   }
   s.dirty = true;
   syncHud();
+}
+
+// «БУМ!»: после закрытия окна колеса в центре кучи появляется дыра; остальные смайлики остаются на местах
+function fireBoom(s){
+  const amt = s.boomPending; s.boomPending = 0;
+  if (!amt || s.left <= 0) return;
+  const cx = s.w / 2, cy = s.h / 2, maxR = Math.hypot(s.w, s.h) * 0.42;
+  s.waves.push({x: cx, y: cy, r: 16, maxR, a: 1, storm: true});
+  s.waves.push({x: cx, y: cy, r: 4, maxR: maxR * 0.85, a: 0.95, storm: true});
+  removeAmount(amt, cx, cy, false, maxR * 0.5, false);   // ближайшие к центру смайлики лопаются — получается дыра
+  s.dirty = true;
 }
 
 function pickWheelIndex(s){
@@ -853,8 +859,9 @@ function openFortuneWheel(){
   };
 
   const closeBtn = $("#w-close");
-  closeBtn.onclick = () => backdrop.remove();
-  backdrop.onclick = e => { if (e.target === backdrop && !closeBtn.disabled) backdrop.remove(); };
+  const closeWheel = () => { backdrop.remove(); if (gState && gState.boomPending) fireBoom(gState); };
+  closeBtn.onclick = closeWheel;
+  backdrop.onclick = e => { if (e.target === backdrop && !closeBtn.disabled) closeWheel(); };
 
   const animWheel = now => {
     if (!backdrop.isConnected) return;
@@ -868,7 +875,7 @@ function openFortuneWheel(){
       applyWheelPrize(prize);
       const res = $("#w-res");
       res.className = "w-res " + (prize.good ? "good" : "bad");
-      res.textContent = (prize.good ? "🟢 " : "🔴 ") + prize.label;
+      res.textContent = (prize.good ? "🟢 " : "🔴 ") + prize.label + (prize.id === "boom" ? " · закрой окно" : "");
       closeBtn.disabled = false;
     }
   };
@@ -914,6 +921,7 @@ function renderGame(){
   stopGame();
   if (!gState || gState.left <= 0) gState = makeGame();
   const s = gState;
+  if (s.boomPending) fireBoom(s);
   if (s.suck) { const r = s.suck.run; s.suck = null; r(); }   // взрыв, который не успел сработать, срабатывает сразу
   s.lastTick = Date.now(); s.acc = 0; s.dirty = true;   // пока вы были не в игре, время игры стояло
   if (s.isLive) s.remSec = lessonSecondsLeft();
