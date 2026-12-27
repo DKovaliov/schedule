@@ -558,6 +558,39 @@ function playPop(pitch = 1, volScale = 1){
   } catch(e) {}
 }
 
+function audioCtx(){
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  if (!gAudio) gAudio = new AC();
+  if (gAudio.state === "suspended") gAudio.resume().catch(() => {});
+  return gAudio;
+}
+// power 0..1: от глухого хлопка до «атомного» БУУУМ
+function playBoom(power = 0.5){
+  try {
+    if (gMuted) return;
+    const ac = audioCtx(); if (!ac) return;
+    const t = ac.currentTime, dur = 0.7 + power * 1.7, vol = 0.12 + power * 0.3;
+    const o = ac.createOscillator(), g = ac.createGain();                       // низкий удар
+    o.type = "sine"; o.frequency.setValueAtTime(140 - power * 30, t); o.frequency.exponentialRampToValueAtTime(28, t + dur * 0.7);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + dur + 0.05);
+    const len = Math.floor(ac.sampleRate * dur), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);   // грохот
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
+    const n = ac.createBufferSource(); n.buffer = buf;
+    const f = ac.createBiquadFilter(); f.type = "lowpass"; f.frequency.setValueAtTime(3500 - power * 1000, t); f.frequency.exponentialRampToValueAtTime(90, t + dur);
+    const ng = ac.createGain(); ng.gain.setValueAtTime(vol * 0.9, t); ng.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    n.connect(f); f.connect(ng); ng.connect(ac.destination); n.start(t);
+    if (power > 0.6) {                                                             // гул
+      const r = ac.createOscillator(), rg = ac.createGain(), lp = ac.createBiquadFilter();
+      r.type = "sawtooth"; r.frequency.setValueAtTime(46, t); r.frequency.linearRampToValueAtTime(30, t + dur * 1.2);
+      lp.type = "lowpass"; lp.frequency.value = 140;
+      rg.gain.setValueAtTime(vol * 0.35, t); rg.gain.exponentialRampToValueAtTime(0.0005, t + dur * 1.2);
+      r.connect(lp); lp.connect(rg); rg.connect(ac.destination); r.start(t); r.stop(t + dur * 1.2 + 0.05);
+    }
+  } catch(e) {}
+}
+
 function stopGame(){
   if (gRaf) { cancelAnimationFrame(gRaf); gRaf = 0; }
   if (gSecTimer) { clearInterval(gSecTimer); gSecTimer = 0; }
@@ -641,12 +674,20 @@ function gatherPile(s, cx, cy){
   alive.forEach((t, i) => { t.tx = t.hx = bx + slots[i].x; t.ty = t.hy = by + slots[i].y; });
   s.moving = true; s.dirty = true;
 }
+// Эффекты: p = 0..1 — мощность. Обычное кольцо → ярче → два кольца подряд → три, вспышка и огненный шар (самый мощный)
+function blastFx(s, cx, cy, p, maxR, pow){
+  const mix = (a, b) => Math.round(a + (b - a) * p), rgb = `255,${mix(120, 235)},${mix(40, 190)}`;   // от оранжевого к почти белому
+  const n = p < 0.3 ? 1 : (p < 0.7 ? 2 : 3);
+  for (let i = 0; i < n; i++) s.waves.push({x: cx, y: cy, r: 8, maxR: maxR * (1 - i * 0.12), a: 1, delay: i * 7, spd: 16 + p * 12 + i * 2, rgb, k: 0.65 + p * 0.9, lw: 5 + p * 9 - i * 1.5, fa: 0.07 + p * 0.2});
+  if (p > 0.75) s.waves.push({ball: true, x: cx, y: cy, r: 6, maxR: maxR * 0.55, a: 1, spd: 14});
+  if (p > 0.5) s.flash = Math.max(s.flash || 0, 0.15 + (p - 0.5) * 0.9);
+  playBoom(pow ?? (0.12 + p * 0.75));
+}
 // взрыв: смайлики стягиваются к точке, лопаются, остаток собирается кучкой
-function startBlast(s, dmg, maxR, storm, grant){
+function startBlast(s, dmg, maxR, storm, grant, step = 0){
   const cx = s.w / 2, cy = s.h / 2;   // взрыв всегда в центре, поэтому и куча собирается в центре
   s.suck = {x: cx, y: cy, f: 0, run: () => {
-    s.waves.push({x: cx, y: cy, r: 14, maxR, a: 1, storm});
-    if (storm) s.waves.push({x: cx, y: cy, r: 4, maxR: maxR * 0.85, a: 0.95, storm: true});
+    blastFx(s, cx, cy, step / 11, maxR);
     removeAmount(dmg, cx, cy, false, maxR * 0.76, grant);
     gatherPile(s, cx, cy);
   }};
@@ -779,10 +820,11 @@ function applyWheelPrize(item){
 function fireBoom(s){
   const amt = s.boomPending; s.boomPending = 0;
   if (!amt || s.left <= 0) return;
-  const cx = s.w / 2, cy = s.h / 2, maxR = Math.hypot(s.w, s.h) * 0.42;
-  s.waves.push({x: cx, y: cy, r: 16, maxR, a: 1, storm: true});
-  s.waves.push({x: cx, y: cy, r: 4, maxR: maxR * 0.85, a: 0.95, storm: true});
-  removeAmount(amt, cx, cy, false, maxR * 0.5, false);   // ближайшие к центру смайлики лопаются — получается дыра
+  const cx = s.w / 2, cy = s.h / 2, maxR = Math.hypot(s.w, s.h) * 0.62;
+  blastFx(s, cx, cy, 1, maxR, 1);
+  s.waves.push({ball: true, x: cx, y: cy, r: 10, maxR: maxR * 0.7, a: 1, spd: 10});
+  s.flash = 1; s.shake = 16;
+  removeAmount(amt, cx, cy, false, maxR * 0.35, false);   // ближайшие к центру смайлики лопаются — получается дыра
   s.dirty = true;
 }
 
@@ -875,7 +917,7 @@ function openFortuneWheel(){
       applyWheelPrize(prize);
       const res = $("#w-res");
       res.className = "w-res " + (prize.good ? "good" : "bad");
-      res.textContent = (prize.good ? "🟢 " : "🔴 ") + prize.label + (prize.id === "boom" ? " · закрой окно" : "");
+      res.textContent = (prize.good ? "🟢 " : "🔴 ") + prize.label;
       closeBtn.disabled = false;
     }
   };
@@ -1001,7 +1043,7 @@ function renderGame(){
     const baseDmg = Math.max(clickPower(s) * 3, ratePerSec(s) * 0.7);
     const dmg = Math.round(baseDmg * mult * (isBoom ? 1.45 : 1));
     s.lastEvent = isBoom ? `💥 Мега-БУМ 60с! -${dmg.toLocaleString("ru-RU")}` : `💥 Взрыв ${sec}с (${mult.toFixed(2)}x)`;
-    startBlast(s, dmg, maxR, isBoom, true);
+    startBlast(s, dmg, maxR, isBoom, true, step);
     syncOrbs();
   };
   $("#o-wheel").onclick = openFortuneWheel;
@@ -1026,6 +1068,8 @@ function renderGame(){
   // рисуем кадр; true — игра закончена
   const draw = () => {
     ctx.clearRect(0, 0, s.w, s.h);
+    const shk = s.shake > 0;   // тряска при «БУМ!»
+    if (shk) { ctx.save(); ctx.translate((Math.random() - 0.5) * s.shake, (Math.random() - 0.5) * s.shake); s.shake = Math.max(0, s.shake - 1.1); }
 
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     let rec = 0, lastR = 0, mv = 0;
@@ -1052,15 +1096,24 @@ function renderGame(){
 
     for (let i = s.waves.length - 1; i >= 0; i--) {
       const wv = s.waves[i];
-      wv.r += wv.storm ? 21 : 16;
+      if (wv.delay > 0) { wv.delay--; continue; }
+      wv.r += wv.spd || (wv.storm ? 21 : 16);
       wv.a = Math.max(0, 1 - wv.r / wv.maxR);
       if (wv.a <= 0) { s.waves.splice(i, 1); continue; }
+      if (wv.ball) {   // огненный шар
+        const gr = ctx.createRadialGradient(wv.x, wv.y, 0, wv.x, wv.y, wv.r);
+        gr.addColorStop(0, `rgba(255,255,255,${Math.min(1, wv.a * 1.4)})`); gr.addColorStop(0.35, `rgba(255,220,120,${wv.a * 0.85})`);
+        gr.addColorStop(0.7, `rgba(255,110,30,${wv.a * 0.45})`); gr.addColorStop(1, "rgba(255,60,0,0)");
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(wv.x, wv.y, wv.r, 0, Math.PI * 2); ctx.fill();
+        continue;
+      }
+      const c = wv.rgb || (wv.storm ? "255,120,50" : "255,159,67");
       ctx.beginPath();
       ctx.arc(wv.x, wv.y, wv.r, 0, Math.PI * 2);
-      ctx.fillStyle = wv.storm ? `rgba(255,120,50,${wv.a * 0.16})` : `rgba(255,159,67,${wv.a * 0.12})`;
+      ctx.fillStyle = `rgba(${c},${wv.a * (wv.fa ?? (wv.storm ? 0.16 : 0.12))})`;
       ctx.fill();
-      ctx.strokeStyle = wv.storm ? `rgba(255,214,102,${wv.a})` : `rgba(255,120,50,${wv.a})`;
-      ctx.lineWidth = wv.storm ? 10 : 7;
+      ctx.strokeStyle = `rgba(${c},${Math.min(1, wv.a * (wv.k || 1))})`;
+      ctx.lineWidth = wv.lw || (wv.storm ? 10 : 7);
       ctx.stroke();
     }
 
@@ -1091,6 +1144,9 @@ function renderGame(){
       ctx.restore();
     }
 
+    if (s.flash > 0.02) { ctx.fillStyle = `rgba(255,250,235,${Math.min(1, s.flash)})`; ctx.fillRect(-20, -20, s.w + 40, s.h + 40); s.flash *= 0.86; }   // вспышка
+    if (shk) ctx.restore();
+
     if (s.left <= 0) {
       if (s.bursts.length === 0 && s.waves.length === 0 && s.floats.length === 0) {
         s.finishAlpha = Math.min(1, s.finishAlpha + 0.045);
@@ -1118,7 +1174,7 @@ function renderGame(){
   // перерисовываем только когда что-то изменилось: на телефоне экономит батарею
   const step = () => {
     if (!playing) return;
-    if (s.dirty || s.bursts.length || s.waves.length || s.floats.length || s.recovering > 0 || s.moving || s.suck || s.left <= 0) {
+    if (s.dirty || s.bursts.length || s.waves.length || s.floats.length || s.recovering > 0 || s.moving || s.suck || s.flash > 0.02 || s.shake > 0 || s.left <= 0) {
       s.dirty = false;
       if (draw()) return;
     }
