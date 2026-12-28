@@ -742,7 +742,7 @@ function spawnBurst(s, item){
   s.bursts.push({x: item.x, y: item.y, r: item.r, rot: item.rot, e: item.e, t: 0});
 }
 
-function removeAmount(amount, x, y, fromClick = false, radius = 0, grantTokens = true, fromAuto = false){
+function removeAmount(amount, x, y, fromClick = false, radius = 0, grantTokens = true, fromAuto = false, scatter = false){
   const s = gState;
   if (!s || s.left <= 0) return;
   const actual = Math.min(s.left, amount);
@@ -754,8 +754,10 @@ function removeAmount(amount, x, y, fromClick = false, radius = 0, grantTokens =
   if (s.tiles.length) {
     const px = x ?? Math.random() * s.w, py = y ?? Math.random() * s.h;
     const need = Math.max(0, s.vis - tilesFor(s));            // столько плиток должно исчезнуть насовсем
-    const deco = fromClick ? clickPopCount(s) : (radius > 0 ? 52 : 1);   // и столько просто «подпрыгнут»
-    const alive = s.tiles.filter(t => !t.gone).map(t => ({t, d: Math.hypot(t.x - px, t.y - py) - (t.layer ? 10 : 0)})).sort((a, b) => a.d - b.d);
+    const deco = scatter ? 40 : (fromClick ? clickPopCount(s) : (radius > 0 ? 52 : 1));   // и столько просто «подпрыгнут»
+    let alive = s.tiles.filter(t => !t.gone).map(t => ({t, d: Math.hypot(t.x - px, t.y - py) - (t.layer ? 10 : 0)}));
+    if (scatter) { for (let i = alive.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [alive[i], alive[j]] = [alive[j], alive[i]]; } }   // случайные смайлики со всей кучи
+    else alive.sort((a, b) => a.d - b.d);
     const n = Math.min(alive.length, Math.max(need, deco));
     let shown = 0;
     for (let i = 0; i < n; i++) {
@@ -795,7 +797,8 @@ function applyWheelPrize(item){
   if (item.id === "clear15" || item.id === "clear20") {
     const frac = item.id === "clear20" ? 0.20 : 0.15;
     const amt = Math.max(1, Math.round(s.left * frac));
-    removeAmount(amt, s.w * 0.5, s.h * 0.5, false, Math.hypot(s.w, s.h) * 0.55, false);
+    removeAmount(amt, null, null, false, 0, false, false, true);   // смайлики лопаются по всей куче
+    s.floats.push({x: s.w * 0.5, y: s.h * 0.45, text: `-${amt.toLocaleString("ru-RU")}`, a: 1, dy: 0});
     s.lastEvent = `🟢 -${Math.round(frac * 100)}% кучи`;
   } else if (item.id === "add5" || item.id === "add10" || item.id === "add15") {
     const frac = item.id === "add15" ? 0.15 : (item.id === "add10" ? 0.10 : 0.05);
@@ -980,6 +983,54 @@ function syncOrbs(){
     s.wheelCd > 0 || s.left <= 0);
 }
 
+// ---------- победа: конфетти, фейерверки и фанфары ----------
+const CEL_COLORS = ["#ff595e", "#ffca3a", "#8ac926", "#1982c4", "#6a4c93", "#ff9f1c", "#2ec4b6"];
+function playFanfare(){
+  try {
+    if (gMuted) return;
+    const ac = audioCtx(); if (!ac) return;
+    const t = ac.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      const o = ac.createOscillator(), g = ac.createGain(), st = t + i * 0.13, last = i === 3;
+      o.type = "triangle"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0005, st); g.gain.exponentialRampToValueAtTime(0.09, st + 0.02); g.gain.exponentialRampToValueAtTime(0.0005, st + (last ? 0.9 : 0.25));
+      o.connect(g); g.connect(ac.destination); o.start(st); o.stop(st + (last ? 0.95 : 0.3));
+    });
+  } catch(e) {}
+}
+function startCelebration(s){
+  s.cel = {f: 0}; s.conf = []; s.fw = []; s.sparks = [];
+  for (const side of [0, 1]) for (let i = 0; i < 60; i++) {   // два залпа конфетти из нижних углов
+    const a = -(0.9 + Math.random() * 0.7), v = 9 + Math.random() * 7;
+    s.conf.push({x: side ? s.w : 0, y: s.h, vx: Math.cos(a) * v * (side ? -1 : 1), vy: Math.sin(a) * v, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4,
+      col: CEL_COLORS[(Math.random() * CEL_COLORS.length) | 0], w: 6 + Math.random() * 5, h: 4 + Math.random() * 4});
+  }
+  playFanfare();
+}
+function updateCelebration(s){
+  const c = s.cel; c.f++;
+  if (c.f < 300 && Math.random() < 0.6) for (let i = 0; i < 2; i++)   // конфетти-дождь сверху
+    s.conf.push({x: Math.random() * s.w, y: -10, vx: (Math.random() - 0.5) * 1.5, vy: 1 + Math.random() * 2, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.3,
+      col: CEL_COLORS[(Math.random() * CEL_COLORS.length) | 0], w: 6 + Math.random() * 5, h: 4 + Math.random() * 4});
+  if (c.f < 330 && c.f % 26 === 1) s.fw.push({x: s.w * (0.15 + Math.random() * 0.7), y: s.h + 5, vy: -(8 + Math.random() * 2.5), ty: s.h * (0.15 + Math.random() * 0.3), col: CEL_COLORS[(Math.random() * CEL_COLORS.length) | 0]});
+  for (let i = s.fw.length - 1; i >= 0; i--) {   // ракеты поднимаются и взрываются
+    const r = s.fw[i]; r.y += r.vy; r.vy *= 0.985;
+    if (r.y <= r.ty || r.vy > -2.2) {
+      for (let k = 0; k < 44; k++) { const a = Math.random() * Math.PI * 2, v = 1.5 + Math.random() * 4.2; s.sparks.push({x: r.x, y: r.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 55 + Math.random() * 30, max: 85, col: r.col}); }
+      playPop(0.7 + Math.random() * 0.6, 1.4);
+      s.fw.splice(i, 1);
+    }
+  }
+  for (let i = s.sparks.length - 1; i >= 0; i--) { const p = s.sparks[i]; p.vy += 0.06; p.vx *= 0.985; p.x += p.vx; p.y += p.vy; if (--p.life <= 0) s.sparks.splice(i, 1); }
+  for (let i = s.conf.length - 1; i >= 0; i--) { const p = s.conf[i]; p.vy += 0.16; p.vx *= 0.99; p.vy *= 0.992; p.x += p.vx; p.y += p.vy; p.rot += p.vr; if (p.y > s.h + 20) s.conf.splice(i, 1); }
+}
+function drawCelebration(ctx, s){
+  for (const r of s.fw) { ctx.fillStyle = r.col; ctx.fillRect(r.x - 1.5, r.y, 3, 10); }
+  for (const p of s.sparks) { ctx.globalAlpha = Math.max(0, p.life / p.max); ctx.fillStyle = p.col; ctx.beginPath(); ctx.arc(p.x, p.y, 2.4, 0, Math.PI * 2); ctx.fill(); }
+  ctx.globalAlpha = 1;
+  for (const p of s.conf) { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.col; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); ctx.restore(); }
+}
+
 function renderGame(){
   stopGame();
   if (!gState || gState.left <= 0) gState = makeGame();
@@ -1083,6 +1134,7 @@ function renderGame(){
     s.waveCd = Math.max(0, s.waveCd - dt);
     s.wheelCd = Math.max(0, s.wheelCd - dt);
     s.turboSec = Math.max(0, s.turboSec - dt);
+    s.played = (s.played || 0) + dt;
     syncHud();
   }, 1000);
 
@@ -1169,25 +1221,26 @@ function renderGame(){
     if (shk) ctx.restore();
 
     if (s.left <= 0) {
-      if (s.bursts.length === 0 && s.waves.length === 0 && s.floats.length === 0) {
-        s.finishAlpha = Math.min(1, s.finishAlpha + 0.045);
-      }
+      const quiet = s.bursts.length === 0 && s.waves.length === 0 && s.floats.length === 0;
+      if (quiet && !s.cel) startCelebration(s);
+      if (s.cel) s.finishAlpha = Math.min(1, s.finishAlpha + 0.05);
+      if (s.finishAlpha > 0) { ctx.fillStyle = `rgba(18,24,21,${0.62 * s.finishAlpha})`; ctx.fillRect(0, 0, s.w, s.h); }
+      if (s.cel) { updateCelebration(s); drawCelebration(ctx, s); }
       if (s.finishAlpha > 0) {
-        ctx.fillStyle = `rgba(18,24,21,${0.82 * s.finishAlpha})`;
-        ctx.fillRect(0, 0, s.w, s.h);
+        const pl = s.played || 0, tm = `${Math.floor(pl / 60)}:${String(pl % 60).padStart(2, "0")}`, k = 1 + Math.sin((s.cel ? s.cel.f : 0) * 0.12) * 0.03;
         ctx.save();
-        ctx.globalAlpha = s.finishAlpha;
-        ctx.fillStyle = "#fff";
-        ctx.font = "700 24px system-ui";
-        ctx.fillText("🎉 Кладовка пуста!", s.w / 2, s.h / 2 - 12);
-        ctx.font = "500 15px system-ui";
-        ctx.fillText(`Убрано: ${s.cleaned.toLocaleString("ru-RU")} · Нажми «Заново»`, s.w / 2, s.h / 2 + 18);
+        ctx.globalAlpha = s.finishAlpha; ctx.fillStyle = "#fff"; ctx.lineWidth = 4; ctx.strokeStyle = "rgba(20,28,24,.8)";
+        ctx.translate(s.w / 2, s.h / 2 - 14); ctx.scale(k, k);
+        ctx.font = "800 26px system-ui"; ctx.strokeText("🏆 Победа!", 0, -18); ctx.fillText("🏆 Победа!", 0, -18);
+        ctx.font = "700 18px system-ui"; ctx.strokeText("Кладовка пуста!", 0, 12); ctx.fillText("Кладовка пуста!", 0, 12);
+        ctx.restore();
+        ctx.save();
+        ctx.globalAlpha = s.finishAlpha; ctx.fillStyle = "#fff"; ctx.font = "500 14px system-ui"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(20,28,24,.8)";
+        const line = `Убрано: ${s.cleaned.toLocaleString("ru-RU")} · за ${tm} · «Заново» — ещё раз`;
+        ctx.strokeText(line, s.w / 2, s.h / 2 + 34); ctx.fillText(line, s.w / 2, s.h / 2 + 34);
         ctx.restore();
       }
-      if (s.finishAlpha >= 1 && s.bursts.length === 0 && s.waves.length === 0 && s.floats.length === 0) {
-        stopGame();
-        return true;
-      }
+      if (s.cel && s.cel.f > 520 && !s.conf.length && !s.fw.length && !s.sparks.length) { stopGame(); return true; }
     }
     return false;
   };
