@@ -1130,6 +1130,7 @@ function renderGame(){
     const dt = Math.floor(s.acc / 1000);
     if (dt < 1) return;
     s.acc -= dt * 1000;
+    if (s.left <= 0) return;   // после победы время и перезарядки замирают
     s.remSec = s.isLive ? lessonSecondsLeft() : Math.max(0, s.remSec - dt);
     s.waveCd = Math.max(0, s.waveCd - dt);
     s.wheelCd = Math.max(0, s.wheelCd - dt);
