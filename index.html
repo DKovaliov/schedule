@@ -1227,17 +1227,23 @@ function renderGame(){
       if (s.finishAlpha > 0) { ctx.fillStyle = `rgba(18,24,21,${0.62 * s.finishAlpha})`; ctx.fillRect(0, 0, s.w, s.h); }
       if (s.cel) { updateCelebration(s); drawCelebration(ctx, s); }
       if (s.finishAlpha > 0) {
-        const pl = s.played || 0, tm = `${Math.floor(pl / 60)}:${String(pl % 60).padStart(2, "0")}`, k = 1 + Math.sin((s.cel ? s.cel.f : 0) * 0.12) * 0.03;
+        const pl = s.played || 0, tm = `${Math.floor(pl / 60)}:${String(pl % 60).padStart(2, "0")}`, k = 1 + Math.sin((s.cel ? s.cel.f : 0) * 0.12) * 0.03, maxW = s.w - 28;
+        // подпись с обводкой; шрифт уменьшается, пока строка не влезет в ширину поля (на телефоне поле узкое)
+        const label = (text, x, y, size, weight) => {
+          let sz = size;
+          for (; sz > 10; sz--) { ctx.font = `${weight} ${sz}px system-ui`; if (((ctx.measureText(text) || {}).width || 0) <= maxW) break; }
+          ctx.font = `${weight} ${sz}px system-ui`; ctx.strokeText(text, x, y); ctx.fillText(text, x, y);
+        };
         ctx.save();
         ctx.globalAlpha = s.finishAlpha; ctx.fillStyle = "#fff"; ctx.lineWidth = 4; ctx.strokeStyle = "rgba(20,28,24,.8)";
-        ctx.translate(s.w / 2, s.h / 2 - 14); ctx.scale(k, k);
-        ctx.font = "800 26px system-ui"; ctx.strokeText("🏆 Победа!", 0, -18); ctx.fillText("🏆 Победа!", 0, -18);
-        ctx.font = "700 18px system-ui"; ctx.strokeText("Кладовка пуста!", 0, 12); ctx.fillText("Кладовка пуста!", 0, 12);
+        ctx.translate(s.w / 2, s.h / 2 - 22); ctx.scale(k, k);
+        label("🏆 Победа!", 0, -18, 26, 800);
+        label("Кладовка пуста!", 0, 12, 18, 700);
         ctx.restore();
         ctx.save();
-        ctx.globalAlpha = s.finishAlpha; ctx.fillStyle = "#fff"; ctx.font = "500 14px system-ui"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(20,28,24,.8)";
-        const line = `Убрано: ${s.cleaned.toLocaleString("ru-RU")} · за ${tm} · «Заново» — ещё раз`;
-        ctx.strokeText(line, s.w / 2, s.h / 2 + 34); ctx.fillText(line, s.w / 2, s.h / 2 + 34);
+        ctx.globalAlpha = s.finishAlpha; ctx.fillStyle = "#fff"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(20,28,24,.8)";
+        label(`Убрано: ${s.cleaned.toLocaleString("ru-RU")} · за ${tm}`, s.w / 2, s.h / 2 + 30, 15, 600);
+        label("«Заново» — сыграть ещё раз", s.w / 2, s.h / 2 + 54, 13, 500);
         ctx.restore();
       }
       if (s.cel && s.cel.f > 520 && !s.conf.length && !s.fw.length && !s.sparks.length) { stopGame(); return true; }
